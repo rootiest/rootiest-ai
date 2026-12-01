@@ -30,6 +30,12 @@ DESCRIPTION
     'pending' entries for re-run jobs do not affect the result. Skipped jobs
     count as passing.
 
+    Only the newest run of each workflow and event is judged. When CI cancels
+    a run because a newer one for the same commit replaced it (a concurrency
+    group with cancel-in-progress, e.g. a label added right after a PR opens),
+    the cancelled run is ignored and the watch follows its replacement. A
+    newest run that was cancelled still fails the watch.
+
 ARGUMENTS
     <owner/repo>        Target repository path (e.g. rootiest/ship-it)
     <commit-sha>        Commit SHA to observe
@@ -104,6 +110,10 @@ fetch() {
 while ((SECONDS < TIMEOUT)); do
   STATUS=$(fetch "/repos/${REPO}/commits/${SHA}/status" '.state | strings') || exit 2
   RUNS=$(fetch "/repos/${REPO}/actions/runs?head_sha=${SHA}&limit=50" '.workflow_runs | arrays') || exit 2
+
+  # Keep only the newest run of each workflow and event: an older one was
+  # replaced (and usually cancelled) by it, so it says nothing about the commit.
+  RUNS=$(jq '.workflow_runs |= [group_by(.path, .event)[] | max_by(.id)]' <<<"$RUNS")
 
   STATE=$(jq -r '.state' <<<"$STATUS")
   COUNT=$(jq -r '.total_count' <<<"$STATUS")
