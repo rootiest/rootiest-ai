@@ -1,7 +1,7 @@
 ---
 name: merge-it
 description: Merges one PR or a set of PRs in the right order (stacks bottom-up), after checking CI and reviews, with user approval unless the project's rules allow merging without it. Waits for post-merge automated commits between merges.
-version: 3.0.0
+version: 3.1.0
 user-invocable: true
 author: Rootiest
 ---
@@ -24,7 +24,8 @@ section, means use the defaults. Say in your report which file and section you u
 there were none.
 
 Things the section typically sets: merge method, when merging needs no approval, ordering rules
-for independent PRs, and automated commits to wait for after a merge.
+for independent PRs, automated commits to wait for after a merge, and issue trackers to leave
+alone in Step 5.
 
 ## Trigger Conditions
 1. The user types `/ship-it:merge-it`, or asks to merge a PR or a stack of PRs.
@@ -79,7 +80,34 @@ get the merge commit:
 - Gitea: `gt pr view <n> -q '.merged, .merge_commit_sha'`
 - GitHub: `gh pr view <n> --json state,mergeCommit -q '.state, .mergeCommit.oid'`
 
-## Step 5: Before the next PR
+## Step 5: Update the issues it references
+Right after each merge, before the next PR. Run this step on its own when the user merged a PR
+themselves and asks you to carry on: a merged PR whose issues still show open boxes is the gap
+this step closes.
+
+1. **Find the issues.** Read the PR's title, body and commit messages for `#<n>`,
+   `<owner>/<repo>#<n>` and issue URLs, after `Closes`, `Fixes`, `Resolves` (any tense), `Refs`,
+   `Part of` or a plain mention. None means skip this step.
+2. **Read each issue's body** (Gitea: `gt api repos/<owner>/<repo>/issues/<n>`; GitHub:
+   `gh issue view <n> --repo <owner>/<repo> --json body,state`) and its comments, which may say
+   what changed since the body was written.
+3. **Tick what this PR finished.** For each `- [ ]` item, check the PR's diff, not its title. Tick
+   it only when the merged change does all of it. Leave it unticked when the PR did part of it,
+   or it also needs something the merge doesn't do (a deploy, a live check, someone's decision).
+   Change only the boxes and keep the rest of the body as it was:
+   - Gitea: `gt api -X PATCH repos/<owner>/<repo>/issues/<n> --input body.json` with `{"body": ...}`
+   - GitHub: `gh issue edit <n> --repo <owner>/<repo> --body-file body.md`
+4. **Comment** on each issue where you ticked something, or where the PR made progress the
+   checklist doesn't track: the PR, what it finished, and what is still open. Pass the text as a
+   file (`gt issue comment <n> --repo <owner>/<repo> --body-file f`, `gh issue comment ... -F f`).
+5. **Open or closed.** `Closes #<n>` closes the issue on merge, open boxes or not. If boxes are
+   still open after step 3, reopen it and list them in the comment. If a PR that only referred to
+   an issue left it with every box ticked, don't close it yourself: say in the report that it looks
+   done and ask.
+
+Issues in another repository follow the same rules; skip any you can't edit and say so.
+
+## Step 6: Before the next PR
 Skip this step after the last PR.
 
 1. **Wait for post-merge work.** Watch the merge commit with `/ship-it:verify-it`. Then
@@ -104,5 +132,6 @@ Skip this step after the last PR.
 
 ## Report
 For each PR in order: merged (with merge commit and method) or stopped (and why), plus which
-approval rule applied, if any. Hand the last merge commit, and its CI result if you watched it, to
+approval rule applied, if any. For each issue Step 5 touched: the items ticked, the items left
+open, and whether it was reopened or looks ready to close. Hand the last merge commit, and its CI result if you watched it, to
 `/ship-it:sync-it`.
