@@ -187,6 +187,12 @@ It asks before merging unless you already asked it to merge those PRs, or
 the project's `## merge-it` section allows it for this PR, e.g. "merge
 without approval if the PR only touches docs." It says which rule matched.
 
+After each merge it updates the issues the PR refers to (`Closes`, `Refs`, or a
+plain mention, in this repository or another): it ticks the checklist items the
+merged change finished, comments with what is done and what is still open, and
+reopens an issue that `Closes` shut with boxes still open. It ticks only what
+the diff shows done, never items that wait on a deploy or a decision.
+
 Between merges it waits for the merge commit's CI and any automated commits
 the project expects, then retargets stacked children to the new base. After a
 squash or rebase merge, the child also has to be rebased and force-pushed
