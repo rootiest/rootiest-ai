@@ -1,7 +1,7 @@
 ---
 name: ship-it
 description: Ships pending work end to end - syncs docs and audits code, opens a PR, waits for CI, merges with approval, syncs main, prunes merged branches, and deploys.
-version: 3.0.0
+version: 3.1.0
 user-invocable: true
 author: Rootiest
 ---
@@ -51,7 +51,8 @@ exists:
 ## Phase notes
 - **Phase 4a:** hand `merge-it` the PR number and the head commit Phase 3 already watched, so it
   doesn't watch CI again. When the user stops at 4a and later says the PR is merged (or asks you
-  to merge it), continue from there.
+  to merge it), continue from there: run `merge-it`'s issue step (Step 5) on the merged PR before
+  4b, so its issues' checklists catch up.
 - **Phase 4b:** hand `sync-it` the merge commit, and its CI result if `merge-it` watched it.
 - **Phase 5:** dry-run, show the plan, then run it without asking for confirmation. Do not pass
   `--force` unless the user asked for it. This removes the merged PR's head branch, locally and on
