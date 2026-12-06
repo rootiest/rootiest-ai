@@ -269,12 +269,18 @@ roll out the project. `/ship-it` runs it last, after branch cleanup.
 
 **Purpose:** Cross-tool utilities that don't belong to a single workflow.
 
-Currently bundles `delegate-agy`, which hands a subtask off to the
-Antigravity CLI (`agy`) in headless mode — useful for a second opinion,
-external grounded research, or a large multi-file audit (>500 lines) that
-would otherwise bloat the current context. Only makes sense run *from*
-Claude Code, so its `SKILL.md` declares `targets: [claude-code]` — this
-plugin has no agy output at all.
+Bundles two skills:
+
+- `delegate-agy` hands a subtask off to the Antigravity CLI (`agy`) in
+  headless mode — useful for a second opinion, external grounded research,
+  or a large multi-file audit (>500 lines) that would otherwise bloat the
+  current context. Only makes sense run *from* Claude Code, so its
+  `SKILL.md` declares `targets: [claude-code]` and has no agy output.
+- `agents-housekeeping` tells an agent what to do with the uncommitted
+  cleanup `agents-init` leaves when it retires an old layout (today, the
+  `.gitignore` lines of the superpowers `docs/` wiring): commit it on its
+  own, in the next commit or a PR of its own as the project or user
+  directs, and never revert it. Built for both targets.
 
 ---
 
