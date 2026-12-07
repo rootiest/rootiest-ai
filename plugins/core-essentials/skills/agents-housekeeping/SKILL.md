@@ -53,5 +53,7 @@ edit.
 
 ## Not covered
 
-- Changes inside `AGENTS/`: that sub-repository commits itself. Never commit or push it.
-- `AGENTS/plans/`, `AGENTS/specs/` and their contents are kept on purpose. Do not delete them.
+- Changes inside `AGENTS/`, such as the removal of an empty `AGENTS/plans/` or
+  `AGENTS/specs/`: that sub-repository commits itself. Never commit or push it.
+- An `AGENTS/plans/` or `AGENTS/specs/` that still holds files is kept on purpose. Do not
+  delete it.
