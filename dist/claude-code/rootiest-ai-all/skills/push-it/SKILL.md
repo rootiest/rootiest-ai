@@ -1,7 +1,7 @@
 ---
 name: push-it
 description: Branches, commits (Conventional Commits), tests, pushes, and opens a PR for uncommitted or staged work. Handles both independent and stacked PRs.
-version: 3.0.0
+version: 3.1.0
 user-invocable: true
 author: Rootiest
 ---
@@ -33,6 +33,7 @@ Before execution, check the local git state:
 1. **Scope Check**: Determine the work boundary:
    * **Case A (Partial):** If staged changes exist, operate **ONLY** on staged changes.
    * **Case B (Full):** If no changes are staged, operate on **ALL** modified/untracked files.
+   * **Housekeeping:** `.gitignore` lines removed from an `Added by agents-init` block come from the agent wrappers, not the user. Handle them as the `core-essentials:agents-housekeeping` skill says: in a commit of their own, never mixed into the feature commit.
 2. **Base Branch Detection**: Identify the currently checked-out branch.
    * **Independent PR**: If the current branch is `main` (or `master`), the new branch will be based on `main`. The PR target will be `main`.
    * **Stacked PR**: If the current branch is a feature branch (e.g., `feat-a`), assume the new changes are dependent. The new branch will be created from the current branch. The PR target will be the current feature branch (NOT `main`).
