@@ -1,7 +1,7 @@
 ---
 name: sync-it
 description: After a PR merges, waits for CI on the merge commit and fast-forwards local main, pulling in any automated post-merge commits.
-version: 3.0.0
+version: 3.1.0
 user-invocable: true
 author: Rootiest
 ---
@@ -50,3 +50,13 @@ there were none.
 
 ## Report
 The merge commit, its CI result, and the commits pulled into local `main`.
+
+## Afterwards: prune
+Pruning always follows a merge. When nothing else runs after you (no caller such
+as `/ship-it`, and the user didn't ask for another step next), finish the run by invoking
+`/ship-it:prune-it` without asking. Hand it the branches this session owns: the head branch of
+every PR merged in this session, and any branch this session or its sub-agents created. It
+deletes those, and offers the other merged branches it finds without touching them. Skip it
+when the user said not to prune, or the project's `## ship-it` or `## prune-it` section says not
+to prune automatically, and when `prune-it` already ran after this session's latest merge. When
+a caller invoked you, leave pruning to it.
