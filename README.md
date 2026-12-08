@@ -102,7 +102,7 @@ fails its gate. Every sub-skill can also be run on its own:
 | 3 | `/ship-it:verify-it` | Waits for CI on the PR head. |
 | 4a | `/ship-it:merge-it` | Merges the PR once you approve, or without asking when the project's rules allow it. Decline and it stops with the PR link. |
 | 4b | `/ship-it:sync-it` | After the merge (or once you say you merged it yourself): watches CI on the merge commit and fast-forwards local `main`. |
-| 5 | `/ship-it:prune-it` | Right after Phase 4b: deletes the merged branch and any other merged or orphaned branches. |
+| 5 | `/ship-it:prune-it` | Right after Phase 4b, without asking: deletes this run's merged branches and offers any other merged branches. |
 | 6 | `/ship-it:deploy-it` | Deploys `main` with the project's deploy steps, once you approve or when the project's rules allow it. A project with nothing to deploy just reports that. |
 
 **Use when:** you say "Ship this," "Publish my changes," or invoke `/ship-it`.
@@ -237,8 +237,24 @@ the current branch before deleting it, and keeps the branch instead if
 tracked files have uncommitted changes. The skill always dry-runs and shows
 the plan before deleting anything.
 
+Pruning always follows a merge, without being asked: `/ship-it` runs it right
+after syncing `main`, and `merge-it`, `sync-it` and `deploy-it` end with it
+when they run on their own (unless it already ran since the last merge). It
+sorts what the dry run would delete into two groups:
+
+- **Own:** the head branches of PRs merged in this session and branches the
+  session or its sub-agents created. Deleted without asking.
+- **Other:** older merged branches and anything another session may be using.
+  Listed with an offer to delete them, and left alone unless you agree.
+
+Asking for the cleanup outright (`/ship-it:prune-it`, "prune the merged
+branches") approves both groups. The script's `--only` option deletes just the
+named branches and lists the rest as `skip`. A project's `## prune-it` section
+can change the rules: prune every merged branch without asking, always ask
+first, stop offering other branches, or not prune unless asked.
+
 **Use when:** you invoke `/ship-it:prune-it` or `git-clean`, or ask to clean
-up, prune, or tidy branches. `/ship-it` runs it after a merge.
+up, prune, or tidy branches. It also runs by itself after every merge.
 
 #### `deploy-it`
 

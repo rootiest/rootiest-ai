@@ -1,7 +1,7 @@
 ---
 name: merge-it
 description: Merges one PR or a set of PRs in the right order (stacks bottom-up), after checking CI and reviews, with user approval unless the project's rules allow merging without it. Waits for post-merge automated commits between merges.
-version: 3.1.0
+version: 3.2.0
 user-invocable: true
 author: Rootiest
 ---
@@ -135,3 +135,13 @@ For each PR in order: merged (with merge commit and method) or stopped (and why)
 approval rule applied, if any. For each issue Step 5 touched: the items ticked, the items left
 open, and whether it was reopened or looks ready to close. Hand the last merge commit, and its CI result if you watched it, to
 `/ship-it:sync-it`.
+
+## Afterwards: prune
+Pruning always follows a merge. When nothing else runs after you (no caller such
+as `/ship-it`, and the user didn't ask for another step next), finish a run that merged at
+least one PR by invoking `/ship-it:prune-it` without asking. Hand it the branches this session
+owns: the head branch of every PR merged in this session, and any branch this session or its sub-agents created. It
+deletes those, and offers the other merged branches it finds without touching them. Skip it
+when the user said not to prune, or the project's `## ship-it` or `## prune-it` section says not
+to prune automatically, and when `prune-it` already ran after this session's latest merge. When
+a caller invoked you, leave pruning to it.
