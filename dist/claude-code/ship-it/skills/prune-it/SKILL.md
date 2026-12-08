@@ -1,14 +1,15 @@
 ---
 name: prune-it
-description: Syncs the default branch and deletes local and remote branches that are already merged or whose remote branch is gone.
-version: 3.0.0
+description: Syncs the default branch and deletes merged or orphaned branches, this session's own without asking and others once the user agrees. Runs by itself after every merge.
+version: 3.1.0
 user-invocable: true
 author: Rootiest
 ---
 
 # /ship-it:prune-it
 
-Phase 5 of `/ship-it`. Also runs on its own.
+Phase 5 of `/ship-it`, and the step every post-merge skill (`merge-it`, `sync-it`, `deploy-it`)
+ends with when it runs on its own. Also runs on its own.
 
 ## Project instructions
 Projects can spell out how this step runs for them. Unless `/ship-it` already handed you this
@@ -23,6 +24,9 @@ section wins; anything it leaves out falls back to the defaults. No file, or no 
 section, means use the defaults. Say in your report which file and section you used, or that
 there were none.
 
+Things the section typically sets: `--keep` names, and any change to the approval policy below
+(see "Project overrides").
+
 ## Objective
 Sweep up after merged work: fetch and prune the remote, fast-forward the default branch, and
 delete every local and remote branch whose content is already in the default branch, plus local
@@ -36,8 +40,9 @@ Activate this skill when one of the following is met:
    up, prune, tidy, or sweep up branches, e.g. "delete merged branches", "clean up stale
    branches", "get rid of old branches", "tidy up the repo after the merge".
 3. `/ship-it` reaches Phase 5.
-4. A PR you merged, or the user says was merged, leaves its head branch behind, locally or on
-   the remote.
+4. `merge-it`, `sync-it` or `deploy-it` finishes a standalone run and hands off to this skill.
+5. A PR you merged, or the user says was merged, leaves its head branch behind, locally or on
+   the remote. Run this skill without waiting to be asked.
 
 ## Constraints
 - **Not `git clean`**: "git-clean" here means branch cleanup. NEVER run the built-in `git clean`,
@@ -46,6 +51,8 @@ Activate this skill when one of the following is met:
   merge-commit, fast-forward, rebase, and squash merges; plain `git branch --merged` misses the
   last two.
 - **Always dry-run first**, and show the user the plan before deleting anything.
+- **Approval follows the policy below**, not a blanket rule: your own merged branches go without
+  asking by default, everyone else's are offered, never deleted unasked.
 - **`--force` only on request**: pass it only when the user explicitly asks to delete branches
   that have unmerged commits. Otherwise report the kept branches and stop.
 - **Never delete by hand** a branch the script kept. Each one was kept for a reason it prints
@@ -86,6 +93,51 @@ Activate this skill when one of the following is met:
 If the current branch is to be deleted, the script switches to the default branch first. If
 tracked files have uncommitted changes, it keeps the branch and doesn't switch.
 
+## Whose branches: own and other
+Sort every `delete` line of the dry run into one of two groups.
+
+**Own:** branches this session is responsible for. That is:
+- the head branch of every PR merged in this session, by you, a sub-agent or workflow you
+  started, or by the user when they said so and asked you to carry on;
+- branches this session created or pushed (`push-it`, a sub-agent's worktree branch, a branch
+  you made for a fix);
+- branches the caller handed you as its own (`/ship-it` and the post-merge skills pass the PR
+  head branches they merged).
+
+**Other:** every other branch the dry run would delete. Older merged branches, branches from
+earlier sessions, and branches another session may still be using all land here. When it is
+unclear whether a branch is own, it is other.
+
+## Approval policy
+Defaults, which the project can change (see "Project overrides"):
+
+| Group | Default |
+|-------|---------|
+| Own | Deleted without asking, as soon as the merge (and sync, when it runs) is done. |
+| Other | Not touched. Listed in the report with an offer to delete them; deleted only once the user says yes. |
+
+Two cases count as approval for every branch in the plan, own and other:
+- The user asked for the cleanup outright (typed `/ship-it:prune-it` or `/prune-it`, said "clean
+  up the merged branches", "prune everything", and so on).
+- The user says yes to the offer.
+
+"Not now" or no answer leaves the other branches alone; don't ask again in the same run.
+
+### Project overrides
+The `## prune-it` section (or the user, in this conversation) can change any of this. Read it
+for what it means, not for exact wording. Common rules:
+
+| Rule | Effect |
+|------|--------|
+| "Prune all merged branches without asking" | Other branches are deleted without asking too. |
+| "Always ask before pruning" / "never prune without approval" | Nothing is deleted unasked: show the plan, own and other, and ask once. |
+| "Don't offer other branches" | Delete own branches as usual; mention the others only as a count. |
+| "Don't prune automatically" / "skip prune-it" (also in `## ship-it`) | Callers don't run this skill at all. Run it only when the user asks. |
+| "Local only" | Pass `--local-only` every time. |
+
+A user instruction in the conversation ("don't prune this time", "leave the branches") outranks
+the section for that run.
+
 ## Options
 
 | User says | Flag |
@@ -94,23 +146,31 @@ tracked files have uncommitted changes, it keeps the branch and doesn't switch.
 | "local only", "don't touch the remote" | `--local-only` |
 | "force", "delete unmerged gone branches too" | `--force` |
 | A remote other than `origin` | `--remote NAME` |
+| Delete only some of the qualifying branches | `--only NAME` (repeatable); the rest print as `skip` |
+
+`--only` keeps every safety check: a named branch the script would keep is still kept.
 
 ## Execution Steps
 The script is `scripts/prune-it.sh` in this skill's directory (the directory holding this
 SKILL.md). Use its absolute path; it is not on `PATH`. Run it from inside the target repository.
 
-1. Print the plan without changing anything (it does fetch and prune remote-tracking refs):
+1. Print the full plan without changing anything (it does fetch and prune remote-tracking refs).
+   Don't pass `--only` here, so the plan shows every branch that qualifies:
    ```bash
    bash "<skill-dir>/scripts/prune-it.sh" --dry-run [flags]
    ```
-2. Show the user the `delete` and `keep` lines. If it printed `Nothing to delete.`, report that
-   and stop.
-3. Run the cleanup with the same flags. When `/ship-it` invoked this skill, or the user asked
-   for the cleanup outright, continue without asking. Otherwise ask for confirmation first,
-   since remote deletions affect everyone using the repository.
+   If it printed `Nothing to delete.`, report that and stop.
+2. Sort the `delete` lines into own and other (a remote branch and its local branch share a
+   name, so they go in the same group), then work out from the approval policy which branches
+   may go now.
+3. Show the plan in groups: what you are deleting now, what you are offering, and the `keep`
+   lines. Then, when some branches may go now, run the cleanup with the same flags plus one
+   `--only` per branch, without asking:
    ```bash
-   bash "<skill-dir>/scripts/prune-it.sh" [flags]
+   bash "<skill-dir>/scripts/prune-it.sh" [flags] --only <branch> [--only <branch> ...]
    ```
+   When every branch in the plan may go (an outright request, or a project rule that allows
+   it), drop `--only`. When nothing may go unasked, skip this step.
    | Exit | Meaning | Action |
    |------|---------|--------|
    | 0 | Cleanup complete | Report |
@@ -118,6 +178,11 @@ SKILL.md). Use its absolute path; it is not on `PATH`. Run it from inside the ta
    | 2 | Not a repo, unknown option, or no default branch | Report the error, stop |
    If the fetch fails, the script warns, skips remote deletion, and still cleans local branches
    against the last fetched state. Say so in the report.
-4. Report what was deleted (local and remote), what was kept and why, and the
-   `Deleted branch <name> (was <sha>)` lines, so the user can restore a local branch with
-   `git branch <name> <sha>`.
+4. **Offer the rest.** List the other branches with why each qualifies (`merged`,
+   `squash-merged`, `upstream gone`, ...) and ask once whether to delete them too. Under
+   `/ship-it` or a post-merge skill, this question ends the run's report. On yes, run step 3
+   again with `--only` for those branches; the script re-checks each one, so a branch that
+   changed since the dry run is kept.
+5. Report what was deleted (local and remote), what was offered and the answer, what was kept and
+   why, and the `Deleted branch <name> (was <sha>)` lines, so the user can restore a local branch
+   with `git branch <name> <sha>`.

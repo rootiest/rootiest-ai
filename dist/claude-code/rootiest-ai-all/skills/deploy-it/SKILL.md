@@ -1,7 +1,7 @@
 ---
 name: deploy-it
 description: Deploys what is on the default branch using the project's own deploy steps, with user approval unless the project's rules allow deploying without it, then verifies the deploy. Reports cleanly when there is nothing to deploy.
-version: 3.0.0
+version: 3.1.0
 user-invocable: true
 author: Rootiest
 ---
@@ -96,3 +96,14 @@ how, and ask before doing it unless the section says to roll back automatically.
 Environment, commit deployed, what ran, the verification result, and the URL when there is one.
 If you had to work out the plan, offer to save it as a `## deploy-it` section in the project's
 `docs/ship-it.md` so the next deploy uses it directly. Only offer; don't write it unasked.
+
+## Afterwards: prune
+Pruning always follows a merge. When nothing else runs after you (no caller such
+as `/ship-it`, and the user didn't ask for another step next), finish the run by invoking
+`/ship-it:prune-it` without asking, whatever the deploy's result: deployed, nothing to deploy,
+declined, or failed. Hand it the branches this session owns: the head branch of
+every PR merged in this session, and any branch this session or its sub-agents created. It
+deletes those, and offers the other merged branches it finds without touching them. Skip it
+when the user said not to prune, or the project's `## ship-it` or `## prune-it` section says not
+to prune automatically, and when `prune-it` already ran after this session's latest merge. When
+a caller invoked you, leave pruning to it.

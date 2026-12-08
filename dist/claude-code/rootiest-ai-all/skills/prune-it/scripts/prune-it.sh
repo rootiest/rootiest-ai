@@ -41,12 +41,19 @@ DESCRIPTION
     default branch first, or keeps the branch if tracked files have
     uncommitted changes.
 
+    With --only, every check above still runs, but only the named branches
+    are deleted. Other branches that would have been deleted are printed as
+    "skip" lines, so a caller can delete its own branches and offer the
+    rest.
+
 OPTIONS
     -n, --dry-run       Print the plan; fetch, but change nothing else
     -f, --force         Also delete local gone branches with unmerged commits
     -l, --local-only    Do not delete remote branches
     -r, --remote NAME   Remote to sync and prune (default: origin)
     -k, --keep BRANCH   Never delete BRANCH (local or remote); repeatable
+    -o, --only BRANCH   Delete only BRANCH (local and remote) of the branches
+                        that qualify; repeatable. Others are listed as skip
     -h, --help          Display this help documentation and exit
 
 RETURNS
@@ -61,6 +68,7 @@ EXAMPLES
     prune-it --dry-run
     prune-it
     prune-it --force --keep wip/experiment
+    prune-it --only feat/login --only fix/header
 EOF
 }
 
@@ -69,6 +77,7 @@ dry_run=0
 force=0
 do_remote=1
 keep=()
+only=()
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -83,6 +92,11 @@ while [ $# -gt 0 ]; do
     -k | --keep)
       [ $# -ge 2 ] || { echo "prune-it: $1 needs a value" >&2; exit 2; }
       keep+=("$2")
+      shift
+      ;;
+    -o | --only)
+      [ $# -ge 2 ] || { echo "prune-it: $1 needs a value" >&2; exit 2; }
+      only+=("$2")
       shift
       ;;
     -h | --help) show_help; exit 0 ;;
@@ -147,6 +161,16 @@ is_protected() {
   local k
   for k in "${keep[@]+"${keep[@]}"}"; do
     [ "$1" = "$k" ] && return 0
+  done
+  return 1
+}
+
+# Succeeds when --only was not given, or names $1.
+is_selected() {
+  [ ${#only[@]} -eq 0 ] && return 0
+  local o
+  for o in "${only[@]}"; do
+    [ "$1" = "$o" ] && return 0
   done
   return 1
 }
@@ -407,6 +431,7 @@ open_pr_heads() {
 
 remote_del=()
 open_heads=()
+skipped=0
 if [ $do_remote = 1 ]; then
   candidates=()
   reasons=()
@@ -427,6 +452,9 @@ if [ $do_remote = 1 ]; then
         if grep -qxF -- "$name" <<<"$heads"; then
           open_heads+=("refs/remotes/$remote/$name")
           echo "  keep    $remote/$name  (head of an open PR)"
+        elif ! is_selected "$name"; then
+          skipped=$((skipped + 1))
+          echo "  skip    $remote/$name  (${reasons[$i]}; not named by --only)"
         else
           remote_del+=("$name")
           echo "  delete  $remote/$name  (${reasons[$i]})"
@@ -458,13 +486,21 @@ while IFS=$'\x1f' read -r ref upstream track wtpath; do
   gone=0
   [ "$track" = "[gone]" ] && gone=1
   if content_merged "$ref"; then
-    local_del+=("$name")
     [ $gone = 1 ] && merged_reason="$merged_reason, upstream gone"
-    echo "  delete  $name  ($merged_reason)"
+    if is_selected "$name"; then
+      local_del+=("$name")
+      echo "  delete  $name  ($merged_reason)"
+    else
+      skipped=$((skipped + 1))
+      echo "  skip    $name  ($merged_reason; not named by --only)"
+    fi
   elif [ $gone = 1 ]; then
-    if [ $force = 1 ]; then
+    if [ $force = 1 ] && is_selected "$name"; then
       local_del+=("$name")
       echo "  delete  $name  (upstream gone, UNMERGED commits, --force)"
+    elif [ $force = 1 ]; then
+      skipped=$((skipped + 1))
+      echo "  skip    $name  (upstream gone, UNMERGED commits; not named by --only)"
     else
       local_kept_unmerged+=("$name")
       echo "  keep    $name  (upstream gone but has unmerged commits; use --force)"
@@ -474,6 +510,9 @@ done < <(git for-each-ref --format='%(refname)%1f%(upstream)%1f%(upstream:track)
 
 if [ ${#remote_del[@]} -eq 0 ] && [ ${#local_del[@]} -eq 0 ]; then
   echo "Nothing to delete."
+fi
+if [ $skipped -gt 0 ]; then
+  echo "Skipped $skipped branch(es) not named by --only."
 fi
 
 if [ $dry_run = 1 ]; then

@@ -40,7 +40,14 @@ Rules for the whole run.
 - Steps to run after pulling, e.g. submodule update, regenerate lockfiles.
 
 ## prune-it
+Pruning runs by itself after every merge. By default it deletes the branches this
+session merged or created without asking, and offers any other merged branches without touching
+them.
 - Branches to keep beyond the defaults (`--keep` names).
+- A different approval rule, e.g. "Prune all merged branches without asking.", "Always ask
+  before pruning.", "Don't offer other branches.", or "Don't prune automatically; only when
+  asked."
+- "Local only" if remote branches should never be deleted.
 
 ## deploy-it
 - "Nothing to deploy." if that is the case, so the step doesn't go looking.
