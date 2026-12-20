@@ -100,12 +100,22 @@ fails its gate. Every sub-skill can also be run on its own:
 | 1 | `/ship-it:doc-it` | Syncs the docs with the code, then audits the changed code. **Halts the whole workflow** on any breaking issue. |
 | 2 | `/ship-it:push-it` | Branches, commits, tests, pushes, and opens the PR. |
 | 3 | `/ship-it:verify-it` | Waits for CI on the PR head. |
-| 4a | `/ship-it:merge-it` | Merges the PR once you approve, or without asking when the project's rules allow it. Decline and it stops with the PR link. |
+| 4a | `/ship-it:merge-it` | Merges the PR once you approve, or without asking when the project's rules allow it or on a full-ship. Decline and it stops with the PR link. |
 | 4b | `/ship-it:sync-it` | After the merge (or once you say you merged it yourself): watches CI on the merge commit and fast-forwards local `main`. |
 | 5 | `/ship-it:prune-it` | Right after Phase 4b, without asking: deletes this run's merged branches and offers any other merged branches. |
-| 6 | `/ship-it:deploy-it` | Deploys `main` with the project's deploy steps, once you approve or when the project's rules allow it. A project with nothing to deploy just reports that. |
+| 6 | `/ship-it:deploy-it` | Deploys `main` with the project's deploy steps, once you approve, when the project's rules allow it, or on a full-ship. A project with nothing to deploy just reports that. |
 
 **Use when:** you say "Ship this," "Publish my changes," or invoke `/ship-it`.
+
+**Full-ship:** say "full-ship" (also "fully-ship" or "full-ship-it", always
+hyphenated) and the run goes from start to finish without stopping for
+approvals: it merges, force-pushes stacked branches when a squash merge needs
+it, and deploys without asking. Failed gates still stop it, rollbacks and other
+people's branches keep their usual rules, and it still shows the deploy plan it
+runs. "Full ship" or "fully ship" with a space is a standard run. A project
+can turn it off with "No full-ship runs." in its `## ship-it` section (the
+agent then asks "Are you sure?" the first time you request one), or keep some
+approvals, e.g. for production deploys.
 
 **Forge CLIs:** `gh` on GitHub, and `gt` on Gitea: the official
 [Gitea CLI](https://gitea.com/gitea/cli), which replaced the deprecated
@@ -183,9 +193,10 @@ open PR's branch) merge bottom-up; independent ones by PR number. Before each
 merge it checks the PR is open and mergeable, has no requested changes, and
 has green CI (via `verify-it`).
 
-It asks before merging unless you already asked it to merge those PRs, or
-the project's `## merge-it` section allows it for this PR, e.g. "merge
-without approval if the PR only touches docs." It says which rule matched.
+It asks before merging unless you already asked it to merge those PRs, the
+run is a full-ship, or the project's `## merge-it` section allows it for this
+PR, e.g. "merge without approval if the PR only touches docs." It says which
+rule matched.
 
 After each merge it updates the issues the PR refers to (`Closes`, `Refs`, or a
 plain mention, in this repository or another): it ticks the checklist items the
@@ -267,7 +278,7 @@ production needs approval").
 Without a section it works out the plan from the repo: a CI workflow that
 deploys on merge, a `deploy` target or script, or container and hosting
 config. A plan it worked out is always shown and approved before anything
-runs, and afterwards it offers to save it to `docs/ship-it.md`. When the
+runs (a full-ship shows it and goes ahead), and afterwards it offers to save it to `docs/ship-it.md`. When the
 deploy happens in CI, it watches that run instead of deploying by hand. If
 nothing turns up, it reports "no deploy configured" and `/ship-it` still
 succeeds.
