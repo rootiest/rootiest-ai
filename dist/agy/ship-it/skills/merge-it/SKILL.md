@@ -1,7 +1,7 @@
 ---
 name: merge-it
 description: Merges one PR or a set of PRs in the right order (stacks bottom-up), after checking CI and reviews, with user approval unless the project's rules allow merging without it. Waits for post-merge automated commits between merges.
-version: 3.2.0
+version: 3.3.0
 user-invocable: true
 author: Rootiest
 ---
@@ -59,7 +59,9 @@ merged. Report which PR stopped and why.
 The default is to ask before merging. Show the PRs in merge order with title, base, and merge
 method, and wait for the user's answer.
 
-Do not ask when either is true:
+Do not ask when any of these is true:
+- `/ship-it` handed you `full-ship` and the project's `## ship-it` section doesn't keep merge
+  approval for this PR. Say the full-ship approved it.
 - The user already asked for these exact PRs to be merged in this conversation ("merge it",
   "merge #12 and #13"). That request is the approval.
 - The project's `## merge-it` section says this PR can merge without approval, and the PR meets
@@ -126,7 +128,8 @@ Skip this step after the last PR.
    git rebase --onto origin/<new-base> <old-parent-head-sha> <child-branch>
    git push --force-with-lease origin <child-branch>
    ```
-   This force-pushes, so ask first unless the user or the project's section already allows it.
+   This force-pushes, so ask first unless the user or the project's section already allows it,
+   or `/ship-it` handed you `full-ship`.
    Plain merge commits need no rebase.
 4. Go back to Step 2 for the next PR.
 

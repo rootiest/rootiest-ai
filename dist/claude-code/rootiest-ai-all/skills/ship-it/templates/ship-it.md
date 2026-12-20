@@ -10,6 +10,9 @@ Save as `docs/ship-it.md` to share with everyone working on the project, or as
 ## ship-it
 Rules for the whole run.
 - Phases to skip, e.g. "No docs to sync; skip doc-it."
+- Whether a full-ship (a run with no approval stops) is allowed: "No full-ship runs." makes
+  the agent confirm first, or keep some approvals, e.g. "Full-ship may merge, but production
+  deploys still need approval."
 
 ## doc-it
 - Documentation root, if not `docs/` or the README.

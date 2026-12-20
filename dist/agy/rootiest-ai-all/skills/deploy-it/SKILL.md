@@ -1,7 +1,7 @@
 ---
 name: deploy-it
 description: Deploys what is on the default branch using the project's own deploy steps, with user approval unless the project's rules allow deploying without it, then verifies the deploy. Reports cleanly when there is nothing to deploy.
-version: 3.1.0
+version: 3.2.0
 user-invocable: true
 author: Rootiest
 ---
@@ -64,10 +64,13 @@ configured" and stop. This is not a failure, and `/ship-it` still finishes succe
 that run.
 
 **A plan you worked out** (no section): always show it and ask before running anything, even if
-the user asked you to deploy, since they haven't seen what will run.
+the user asked you to deploy, since they haven't seen what will run. Under a full-ship (`/ship-it`
+handed you `full-ship`), show it and go ahead.
 
 **A documented plan:** ask by default. Show the environment, the commands, and the commit being
-deployed, and wait for the answer. Don't ask when either is true:
+deployed, and wait for the answer. Don't ask when any of these is true:
+- `/ship-it` handed you `full-ship` and the project's `## ship-it` section doesn't keep deploy
+  approval for this environment. Still show the plan, and say the full-ship approved it.
 - The user already asked to deploy this, to this environment, in this conversation.
 - The section says deploying needs no approval in this case (e.g. "deploy to staging without
   asking; production needs approval"), and the case matches. Say which rule matched. If it is
@@ -90,7 +93,8 @@ passed. Say which checks you ran.
 
 ## On failure
 Stop and report the failing command or job and its error. Roll back only if the section defines
-how, and ask before doing it unless the section says to roll back automatically.
+how, and ask before doing it unless the section says to roll back automatically. A full-ship
+does not approve a rollback.
 
 ## Report
 Environment, commit deployed, what ran, the verification result, and the URL when there is one.
