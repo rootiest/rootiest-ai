@@ -474,7 +474,7 @@ local_kept_unmerged=()
 while IFS=$'\x1f' read -r ref upstream track wtpath; do
   name=${ref#refs/heads/}
   is_protected "$name" && continue
-  if [ -n "$upstream" ] && printf '%s\n' "${open_heads[@]+"${open_heads[@]}"}" | grep -qxF -- "$upstream"; then
+  if [ -n "$upstream" ] && grep -qxF -- "$upstream" < <(printf '%s\n' "${open_heads[@]+"${open_heads[@]}"}"); then
     echo "  keep    $name  (tracks the head of an open PR)"
     continue
   fi
