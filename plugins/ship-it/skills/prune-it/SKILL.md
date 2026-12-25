@@ -186,5 +186,5 @@ SKILL.md). Use its absolute path; it is not on `PATH`. Run it from inside the ta
    again with `--only` for those branches; the script re-checks each one, so a branch that
    changed since the dry run is kept.
 5. Report what was deleted (local and remote), what was offered and the answer, what was kept and
-   why, a worktree the script left detached, and the `Deleted branch <name> (was <sha>)` lines, so the user can restore a local branch
-   with `git branch <name> <sha>`.
+   why, a worktree the script left detached, and the `Deleted branch <name> (was <sha>)` lines, so
+   the user can restore a local branch with `git branch <name> <sha>`.

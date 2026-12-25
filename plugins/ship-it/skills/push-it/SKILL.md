@@ -29,7 +29,7 @@ To provide a hands-off, end-to-end automation for moving local changes into a fo
 ## **Execution Protocol**
 
 ### **Phase 1: Base & Scope Determination**
-Run `git fetch origin` first; if it fails, stop and report it. `<default>` below is the remote's default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, usually `main`). "This session's" means created or changed in this session, or named by the user as theirs.
+Run `git fetch origin` first; if it fails, stop and report it. `<default>` below is the name of the remote's default branch, usually `main` (`git symbolic-ref --short refs/remotes/origin/HEAD` prints it as `origin/<default>`; if that ref is missing, run `git remote set-head origin --auto` first). "This session's" means created or changed in this session, or named by the user as theirs.
 
 1. **Base Branch Detection**: Identify the currently checked-out branch.
    * **Independent PR**: If the current branch is `<default>`, or a branch already merged into `origin/<default>`, base the new branch on `origin/<default>`, never on the local copy, which may be behind or hold unrelated commits. The PR target is `<default>`. If local `<default>` has commits that `origin/<default>` lacks (`git log origin/<default>..<default>`), include them only when they are this session's; otherwise list them in the report.
