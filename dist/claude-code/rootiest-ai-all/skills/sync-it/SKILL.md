@@ -1,7 +1,7 @@
 ---
 name: sync-it
 description: After a PR merges, waits for CI on the merge commit and fast-forwards local main, pulling in any automated post-merge commits.
-version: 3.1.0
+version: 3.1.1
 user-invocable: true
 author: Rootiest
 ---
@@ -45,11 +45,19 @@ there were none.
    ```bash
    git switch main && git pull --ff-only origin main
    ```
+   In a linked worktree, `main` may be checked out in another one (`git worktree list` shows it),
+   and git refuses to switch to it. Leave that checkout alone, since someone may be working in it,
+   and detach this worktree at the newest commit instead:
+   ```bash
+   git fetch origin && git switch --detach origin/main
+   ```
+   Say in the report that the other checkout's `main` still has to be pulled.
+
    Use the repo's default branch if it is not `main`. If the pull is not a fast-forward, stop and
    report; never merge or rebase local `main` on your own.
 
 ## Report
-The merge commit, its CI result, and the commits pulled into local `main`.
+The merge commit, its CI result, and the commits pulled into local `main` (or the detached worktree).
 
 ## Afterwards: prune
 Pruning always follows a merge. When nothing else runs after you (no caller such

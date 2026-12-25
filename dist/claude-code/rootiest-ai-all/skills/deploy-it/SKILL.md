@@ -1,7 +1,7 @@
 ---
 name: deploy-it
 description: Deploys what is on the default branch using the project's own deploy steps, with user approval unless the project's rules allow deploying without it, then verifies the deploy. Reports cleanly when there is nothing to deploy.
-version: 3.2.0
+version: 3.2.1
 user-invocable: true
 author: Rootiest
 ---
@@ -39,7 +39,8 @@ says there is nothing to deploy, report that and stop.
 ## Step 1: Check what would be deployed
 Deploy the default branch as it is on the remote, unless the section says otherwise.
 - `git fetch origin`, then check that you are on the default branch, it matches
-  `origin/<default>`, and tracked files have no uncommitted changes.
+  `origin/<default>`, and tracked files have no uncommitted changes. In a linked worktree, a
+  detached `HEAD` at `origin/<default>` is as good.
 - If not, stop and report what differs. Under `/ship-it`, Phases 4b and 5 have already left
   `main` in sync, so this passes.
 

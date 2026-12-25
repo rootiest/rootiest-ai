@@ -36,6 +36,12 @@ DESCRIPTION
     the cancelled run is ignored and the watch follows its replacement. A
     newest run that was cancelled still fails the watch.
 
+    A request that fails for a reason that can pass (the forge is unreachable or
+    restarting, a 5xx, a rate limit, an answer that is not the expected JSON) is
+    repeated until requests have failed for GITEA_CI_WATCH_RETRY seconds in a row.
+    Rejected credentials, a missing repository or commit, and any other request
+    error end the watch at once.
+
 ARGUMENTS
     <owner/repo>        Target repository path (e.g. rootiest/ship-it)
     <commit-sha>        Commit SHA to observe
@@ -46,7 +52,12 @@ OPTIONS
 
 ENVIRONMENT VARIABLES
     GITEA_CI_WATCH_GRACE  Seconds to wait for any check to register before
-                          concluding the commit has no CI (default: 60)
+                          concluding the commit has no CI (default: 60).
+                          Time in which the API did not answer is not counted.
+    GITEA_CI_WATCH_RETRY  Seconds of failing requests in a row to tolerate
+                          (default: 60)
+    GITEA_CLI_HTTP_TIMEOUT  gt's longest wait for an answer to one request
+                          (default here: 20s)
 
 AUTHENTICATION
     Uses gt's login (gt auth login) for the instance gt selects: GITEA_INSTANCE_URL,
@@ -57,7 +68,8 @@ RETURNS
     0                   All checks passed (success, warning, or skipped)
     1                   One or more checks failed or were cancelled; failing
                         checks are printed
-    2                   Usage, dependency, or API error (bad repo, auth, network)
+    2                   Usage or dependency error, or an API error that is final
+                        or lasted longer than GITEA_CI_WATCH_RETRY
     3                   No checks registered within the grace period
     124                 Timeout reached with checks still pending
 
@@ -92,24 +104,69 @@ REPO="$1"
 SHA="$2"
 TIMEOUT="${3:-1200}"
 GRACE="${GITEA_CI_WATCH_GRACE:-60}"
+RETRY="${GITEA_CI_WATCH_RETRY:-60}"
 INTERVAL=5
+# gt waits 2 minutes for an answer by default: longer than RETRY, so a single request that
+# hangs would use up all the time for retries.
+export GITEA_CLI_HTTP_TIMEOUT="${GITEA_CLI_HTTP_TIMEOUT:-20s}"
 
 echo "Waiting for CI completion on ${REPO}@${SHA:0:7}..." >&2
 
-# Fetch a Gitea API path as JSON. 'gt api' fails on an HTTP error; the caller-supplied
-# jq probe (which must succeed on a valid body) also catches an unexpected answer.
-fetch() {
-  local path="$1" probe="$2" body
-  if ! body=$(gt api "$path" </dev/null 2>&1) || ! jq -e "$probe" <<<"$body" >/dev/null 2>&1; then
-    echo "ERROR: Request ${path} failed for ${REPO}@${SHA:0:7}: ${body}" >&2
-    exit 2
-  fi
-  printf '%s' "$body"
+# Succeeds when repeating a failed 'gt api' request cannot help: gt's exit code says the
+# login is missing or rejected (4) or the usage is wrong (2), or its error names a 4xx
+# answer. gt words 403 and 404 its own way, and 429 (a rate limit) without a code. The
+# error can follow the answer's body on the same line.
+is_final() {
+  local rc="$1" error="$2"
+  ((rc == 2 || rc == 4)) ||
+    grep -qE 'Error: (permission denied|not found|Gitea API returned HTTP 4)' <<<"$error"
 }
 
+# Fetch a Gitea API path as JSON into BODY. 'gt api' fails on an HTTP error; the
+# caller-supplied jq probe (which must succeed on a valid body) also catches an unexpected
+# answer. Returns 1 on an error worth retrying, with the message in LAST_ERROR; exits 2 on
+# a final one.
+BODY=
+LAST_ERROR=
+fetch() {
+  local path="$1" probe="$2" rc=0
+  BODY=$(gt api "$path" </dev/null 2>&1) || rc=$?
+  if ((rc == 0)) && jq -e "$probe" <<<"$BODY" >/dev/null 2>&1; then
+    return 0
+  fi
+  LAST_ERROR="Request ${path} failed for ${REPO}@${SHA:0:7}: ${BODY}"
+  if ((rc != 0)) && is_final "$rc" "$BODY"; then
+    echo "ERROR: ${LAST_ERROR}" >&2
+    exit 2
+  fi
+  return 1
+}
+
+FAILING_SINCE= # when the current series of failed requests began; empty when none
+SILENT=0       # seconds spent in earlier such series
+
 while ((SECONDS < TIMEOUT)); do
-  STATUS=$(fetch "/repos/${REPO}/commits/${SHA}/status" '.state | strings') || exit 2
-  RUNS=$(fetch "/repos/${REPO}/actions/runs?head_sha=${SHA}&limit=50" '.workflow_runs | arrays') || exit 2
+  STARTED=$SECONDS
+  if fetch "/repos/${REPO}/commits/${SHA}/status" '.state | strings' && STATUS=$BODY &&
+    fetch "/repos/${REPO}/actions/runs?head_sha=${SHA}&limit=50" '.workflow_runs | arrays'; then
+    RUNS=$BODY
+  else
+    if [[ -z "$FAILING_SINCE" ]]; then
+      FAILING_SINCE=$STARTED
+      echo "WARNING: ${LAST_ERROR}" >&2
+      echo "Retrying for up to ${RETRY}s..." >&2
+    fi
+    if ((SECONDS - FAILING_SINCE >= RETRY)); then
+      echo "ERROR: No usable answer for $((SECONDS - FAILING_SINCE))s. ${LAST_ERROR}" >&2
+      exit 2
+    fi
+    sleep "$INTERVAL"
+    continue
+  fi
+  if [[ -n "$FAILING_SINCE" ]]; then
+    SILENT=$((SILENT + SECONDS - FAILING_SINCE))
+    FAILING_SINCE=
+  fi
 
   # Keep only the newest run of each workflow and event: an older one was
   # replaced (and usually cancelled) by it, so it says nothing about the commit.
@@ -124,7 +181,7 @@ while ((SECONDS < TIMEOUT)); do
 
   if [[ "$STATE" == failure || "$STATE" == error ]] || ((RUNS_FAILED > 0)); then
     echo "ERROR: One or more checks failed for ${SHA:0:7}:" >&2
-    jq -r '.statuses[] | select(.status == "failure" or .status == "error")
+    jq -r '.statuses[]? | select(.status == "failure" or .status == "error")
       | "  \(.context): \(.description) (\(.target_url))"' <<<"$STATUS" >&2
     jq -r '.workflow_runs[] | select(.status == "completed"
         and (.conclusion == "failure" or .conclusion == "cancelled"))
@@ -141,7 +198,7 @@ while ((SECONDS < TIMEOUT)); do
   fi
 
   # A commit with no workflows reports "pending" with zero checks forever
-  if ((COUNT == 0 && RUN_COUNT == 0 && SECONDS >= GRACE)); then
+  if ((COUNT == 0 && RUN_COUNT == 0 && SECONDS - SILENT >= GRACE)); then
     echo "NO CI: No checks registered for ${SHA:0:7} after ${GRACE}s." >&2
     exit 3
   fi
@@ -150,4 +207,7 @@ while ((SECONDS < TIMEOUT)); do
 done
 
 echo "ERROR: Timeout reached (${TIMEOUT}s) waiting for CI on ${SHA:0:7}." >&2
+if [[ -n "$FAILING_SINCE" ]]; then
+  echo "The last requests got no usable answer. ${LAST_ERROR}" >&2
+fi
 exit 124

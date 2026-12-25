@@ -1,7 +1,7 @@
 ---
 name: verify-it
 description: Waits for CI on a commit (a PR head, or a merge commit after merging) with one blocking watcher and reports pass, fail, or no CI.
-version: 3.0.0
+version: 3.0.1
 user-invocable: true
 author: Rootiest
 ---
@@ -43,7 +43,8 @@ there were none.
 ## Gitea
 Run the bundled watcher, `scripts/gitea-ci-watch.sh` in this skill's directory (the directory
 holding this SKILL.md). Use its absolute path; it is not on `PATH`. Requires `gt` (logged in)
-and `jq`.
+and `jq`. It repeats requests that fail while the forge restarts or is unreachable, for up to a
+minute (`GITEA_CI_WATCH_RETRY` seconds), so don't retry it yourself.
 ```bash
 bash "<skill-dir>/scripts/gitea-ci-watch.sh" "<owner>/<repo>" "<commit-sha>"
 ```
@@ -52,7 +53,7 @@ bash "<skill-dir>/scripts/gitea-ci-watch.sh" "<owner>/<repo>" "<commit-sha>"
 |------|---------|--------|
 | 0 | All checks passed | Report pass |
 | 1 | A check failed (jobs printed) | Read the failing job's logs, report, stop |
-| 2 | API/usage error | Report the error, stop |
+| 2 | Usage error, or an API error that is final (login, permission, not found) or outlasted the retries | Report the error, stop |
 | 3 | No CI registered | Report "no CI on this commit". Not a failure. |
 | 124 | Timed out | Re-run the watcher once; if it times out again, report and stop |
 

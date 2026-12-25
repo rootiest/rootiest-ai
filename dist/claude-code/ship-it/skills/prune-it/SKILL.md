@@ -1,7 +1,7 @@
 ---
 name: prune-it
 description: Syncs the default branch and deletes merged or orphaned branches, this session's own without asking and others once the user agrees. Runs by itself after every merge.
-version: 3.1.0
+version: 3.1.1
 user-invocable: true
 author: Rootiest
 ---
@@ -90,8 +90,10 @@ Activate this skill when one of the following is met:
 | Local branch checked out in another worktree | Kept |
 | Local branch created but never committed to (no upstream) | Kept |
 
-If the current branch is to be deleted, the script switches to the default branch first. If
-tracked files have uncommitted changes, it keeps the branch and doesn't switch.
+If the current branch is to be deleted, the script switches to the default branch first. In a
+linked worktree, when the default branch is checked out in another one, it detaches this worktree
+at `<remote>/<default>` instead and leaves the other alone. If tracked files have uncommitted
+changes, or git refuses to switch, it keeps that branch and carries on with the others.
 
 ## Whose branches: own and other
 Sort every `delete` line of the dry run into one of two groups.
@@ -184,5 +186,5 @@ SKILL.md). Use its absolute path; it is not on `PATH`. Run it from inside the ta
    again with `--only` for those branches; the script re-checks each one, so a branch that
    changed since the dry run is kept.
 5. Report what was deleted (local and remote), what was offered and the answer, what was kept and
-   why, and the `Deleted branch <name> (was <sha>)` lines, so the user can restore a local branch
-   with `git branch <name> <sha>`.
+   why, a worktree the script left detached, and the `Deleted branch <name> (was <sha>)` lines, so
+   the user can restore a local branch with `git branch <name> <sha>`.
