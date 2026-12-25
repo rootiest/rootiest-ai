@@ -38,8 +38,11 @@ DESCRIPTION
     even with --force.
 
     If the current branch is to be deleted, the script switches to the
-    default branch first, or keeps the branch if tracked files have
-    uncommitted changes.
+    default branch first. In a linked worktree, when the default branch is
+    checked out in another one, it detaches this worktree at
+    <remote>/<default> instead and leaves the other alone. The branch is
+    kept if tracked files have uncommitted changes, or if git refuses to
+    switch.
 
     With --only, every check above still runs, but only the named branches
     are deleted. Other branches that would have been deleted are printed as
@@ -522,18 +525,37 @@ fi
 
 # ── Execute ──────────────────────────────────────────────────────────────────
 
-# Leave the current branch first if it is going away.
+# Move the work tree off the current branch: to the default branch, or to a detached
+# checkout of its newest commit when the default branch is checked out in another
+# worktree, which git allows only once. That worktree is left as it is.
+leave_current() {
+  local wtpath
+  if ! git show-ref --verify --quiet "refs/heads/$default"; then
+    git switch --quiet --track -c "$default" "$base" || return 1
+    current=$default
+    return 0
+  fi
+  wtpath=$(git for-each-ref --format='%(worktreepath)' "refs/heads/$default")
+  if [ -z "$wtpath" ]; then
+    git switch --quiet "$default" || return 1
+    current=$default
+  else
+    git switch --quiet --detach "$base" || return 1
+    current=
+    echo "'$default' is checked out in $wtpath; detached this worktree at ${base#refs/remotes/}."
+  fi
+}
+
+# Leave the current branch first if it is going away. A branch that cannot be left is
+# kept, and the other deletions go on.
 for i in "${!local_del[@]}"; do
   [ "${local_del[$i]}" = "$current" ] || continue
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo "Keeping current branch '$current': tracked files have uncommitted changes."
     unset 'local_del[i]'
-  elif git show-ref --verify --quiet "refs/heads/$default"; then
-    git switch --quiet "$default"
-    current=$default
-  else
-    git switch --quiet --track -c "$default" "$base"
-    current=$default
+  elif ! leave_current; then
+    echo "Keeping current branch '$current': could not switch away from it."
+    unset 'local_del[i]'
   fi
 done
 
