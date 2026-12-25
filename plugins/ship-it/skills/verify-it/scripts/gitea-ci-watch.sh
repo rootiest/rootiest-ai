@@ -56,6 +56,8 @@ ENVIRONMENT VARIABLES
                           Time in which the API did not answer is not counted.
     GITEA_CI_WATCH_RETRY  Seconds of failing requests in a row to tolerate
                           (default: 60)
+    GITEA_CLI_HTTP_TIMEOUT  gt's longest wait for an answer to one request
+                          (default here: 20s)
 
 AUTHENTICATION
     Uses gt's login (gt auth login) for the instance gt selects: GITEA_INSTANCE_URL,
@@ -104,6 +106,9 @@ TIMEOUT="${3:-1200}"
 GRACE="${GITEA_CI_WATCH_GRACE:-60}"
 RETRY="${GITEA_CI_WATCH_RETRY:-60}"
 INTERVAL=5
+# gt waits 2 minutes for an answer by default: longer than RETRY, so a single request that
+# hangs would use up all the time for retries.
+export GITEA_CLI_HTTP_TIMEOUT="${GITEA_CLI_HTTP_TIMEOUT:-20s}"
 
 echo "Waiting for CI completion on ${REPO}@${SHA:0:7}..." >&2
 

@@ -19,6 +19,7 @@ case $2 in
   *) echo "Error: unexpected path $2" >&2; exit 1 ;;
 esac
 echo "$2" >>"$STUB/calls"
+echo "${GITEA_CLI_HTTP_TIMEOUT:-}" >"$STUB/http-timeout"
 n=$(($(cat "$STUB/$kind/n") + 1))
 echo "$n" >"$STUB/$kind/n"
 while [ ! -e "$STUB/$kind/$n" ]; do n=$((n - 1)); done
@@ -155,6 +156,13 @@ answer status 1 1 "$E502"
 watch 20 GITEA_CI_WATCH_RETRY=1
 expect_rc 2
 expect_out "HTTP 502"
+
+# gt waits 2 minutes for an answer by default, which would leave no time to retry.
+start "a request without an answer leaves time to retry" "$S_OK" "$R_OK"
+watch 5
+expect_eq "$(cat "$T/http-timeout")" 20s "gt's timeout"
+watch 5 GITEA_CLI_HTTP_TIMEOUT=5s
+expect_eq "$(cat "$T/http-timeout")" 5s "gt's timeout set by the user"
 
 start "outage at the timeout" "$S_OK" "$R_OK"
 answer status 1 1 "$E502"
