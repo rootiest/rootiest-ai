@@ -8,13 +8,13 @@ name; anything left out uses that step's defaults.
 - Never edit `dist/` or `.claude-plugin/`; CI generates them.
 
 ## push-it
-- Before pushing, run `python3 scripts/generate_plugins.py --check`.
-- Change only `plugins/`, `scripts/`, `manifest.yaml`, `README.md` and `docs/`. Do not commit
-  regenerated `dist/` or `.claude-plugin/` output.
+- Before pushing, run `python3 scripts/generate_plugins.py --check` and `bash tests/run.sh`.
+- Change only `plugins/`, `scripts/`, `tests/`, `manifest.yaml`, `README.md` and `docs/`. Do not
+  commit regenerated `dist/` or `.claude-plugin/` output.
 
 ## verify-it
-- One workflow on PRs: `Generate plugin manifests` runs the `--check` validation. It takes about
-  a minute.
+- One workflow on PRs: `Generate plugin manifests` runs the `--check` validation, the tests and
+  ShellCheck. It takes about a minute.
 
 ## merge-it
 - Merge method: merge commit.
