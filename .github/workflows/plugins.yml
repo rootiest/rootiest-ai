@@ -7,6 +7,7 @@ on:
       - "plugins/**"
       - "manifest.yaml"
       - "scripts/**"
+      - "tests/**"
   push:
     branches: [main]
     paths:
@@ -29,10 +30,12 @@ jobs:
           python-version: "3.x"
       - run: pip install -r scripts/requirements.txt
       - run: python3 scripts/generate_plugins.py --check
-      - name: ShellCheck plugin scripts
+      - name: Tests
+        run: bash tests/run.sh
+      - name: ShellCheck scripts
         run: |
           pip install shellcheck-py==0.12.0.1
-          git ls-files -z 'plugins/*.sh' 'scripts/*.sh' | xargs -0 -r shellcheck -S warning
+          git ls-files -z 'plugins/*.sh' 'scripts/*.sh' 'tests/*.sh' | xargs -0 -r shellcheck -x -S warning
 
   generate:
     if: github.server_url != 'https://github.com' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

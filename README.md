@@ -166,13 +166,17 @@ SSoT.
 
 Takes uncommitted local work to an open Pull Request:
 
-1. **Scope** — if staged changes exist, use only those; otherwise all
-   modified/untracked files. On `main` the PR targets `main`; on a feature
-   branch it stacks a new PR on top of that branch.
-2. **Safe-Commit** — create a `kebab-case` branch, write a
+1. **Base** — fetch, then branch from `origin/<default>`. On the session's own
+   feature branch it stacks a new PR on top of that branch instead; on anyone
+   else's it works in a separate worktree and leaves the checkout alone.
+2. **Scope** — if staged changes exist, use only those; otherwise the files the
+   session changed, staged by name. Other modified or untracked files are
+   listed and left out unless you say so; lock files of running programs, logs,
+   `.env` files and keys are never committed.
+3. **Safe-Commit** — create a `kebab-case` branch, write a
    [Conventional Commits](https://www.conventionalcommits.org/) message, and
    run the project's test/lint/build command. If that fails, nothing is pushed.
-3. **Remote** — push and open the PR with a "Why/What" summary and a manual
+4. **Remote** — push and open the PR with a "Why/What" summary and a manual
    verification checklist.
 
 #### `verify-it`
@@ -184,7 +188,9 @@ On GitHub it uses `gh pr checks --watch --fail-fast` for a PR head, or
 Actions run for the commit — including runs still queued, which Gitea does
 not yet report as commit statuses — has completed and the combined commit
 status is no longer pending. It fails fast on the first failed or cancelled
-check; a commit with no CI is reported, not treated as a failure.
+check; a commit with no CI is reported, not treated as a failure. Requests that
+fail while the forge restarts or is unreachable are repeated for up to a minute;
+a rejected login or a missing repository ends the watch at once.
 
 #### `merge-it`
 
@@ -215,7 +221,9 @@ deletion to `prune-it`.
 
 Gets the merge commit from the PR (not from `origin/main`), watches its CI with
 `verify-it`, then runs `git pull --ff-only` on `main` to pick up any automated
-post-merge commits. It never merges or rebases local `main` itself.
+post-merge commits. It never merges or rebases local `main` itself. In a linked
+worktree, when `main` is checked out in another one, it detaches the worktree at
+`origin/main` instead.
 
 #### `prune-it`
 
@@ -244,9 +252,10 @@ unmerged commits is kept (gone local branches are deleted with `--force`;
 unmerged remote branches never are). Also kept: protected names (`main`,
 `master`, `develop`, `release/*`, …), `--keep` names, branches checked out
 in another worktree, and new branches with no commits yet. It switches off
-the current branch before deleting it, and keeps the branch instead if
-tracked files have uncommitted changes. The skill always dry-runs and shows
-the plan before deleting anything.
+the current branch before deleting it (in a linked worktree it detaches at
+`origin/<default>` when the default branch is checked out elsewhere), and keeps
+the branch instead if tracked files have uncommitted changes. The skill always
+dry-runs and shows the plan before deleting anything.
 
 Pruning always follows a merge, without being asked: `/ship-it` runs it right
 after syncing `main`, and `merge-it`, `sync-it` and `deploy-it` end with it
@@ -536,7 +545,9 @@ CI (`.github/workflows/plugins.yml`) runs the generator on every push to
 and commits the regenerated output; it can also be re-run on demand from
 the Actions tab (`workflow_dispatch`). Pull requests run the same generator
 in `--check` mode to catch missing/invalid `plugin.json`/`SKILL.md`
-frontmatter before merge.
+frontmatter before merge, and `bash tests/run.sh`, which tests the generator
+output and `ship-it`'s scripts in throwaway repositories with stub forge CLIs
+(it needs `git`, `jq` and the generator's Python requirements).
 
 Don't hand-edit anything under `.claude-plugin/` or `dist/` — edit the
 source plugin or `manifest.yaml` and let the generator regenerate them.
