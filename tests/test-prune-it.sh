@@ -27,6 +27,7 @@ EOF
 stub gt <<'EOF'
 #!/bin/sh
 [ -e "$STUB/open-prs" ] || exit 1
+[ ! -x "$STUB/while-listing" ] || "$STUB/while-listing"
 case "$*" in
   "api --host https://forge.test repos/owner/repo/pulls?state=open&limit=50&page=1 "*) cat "$STUB/open-prs" ;;
   "api --host https://forge.test repos/owner/repo/pulls?state=open&limit=50&page=2 "*) ;;
@@ -59,7 +60,7 @@ branch() {
 # only. No PR is open.
 setup() {
   begin "$1"
-  rm -rf "$T/remote.git" "$T/clone" "$T/other" "$T/wt" "$T/offline"
+  rm -rf "$T/remote.git" "$T/bare.git" "$T/clone" "$T/other" "$T/wt" "$T/offline"
   : >"$T/open-prs"
   g . init -q --bare remote.git
   g . clone -q ssh://git@forge.test/owner/repo.git clone 2>/dev/null
@@ -157,6 +158,56 @@ expect_rc 1
 expect_heads remote.git "$ALL"
 expect_heads clone "feat/new feat/open main release/1"
 
+setup "keeps a remote branch that got a commit after the check"
+g other switch -q feat/merge
+commit other new-work
+cat >"$T/while-listing" <<'EOF'
+#!/bin/sh
+git -C "$STUB/other" push -q origin feat/merge
+EOF
+chmod +x "$T/while-listing"
+prune
+rm "$T/while-listing"
+expect_rc 1
+expect_heads remote.git "feat/merge feat/open main release/1"
+expect_eq "$(sha remote.git feat/merge)" "$(sha other feat/merge)" "the new commit"
+
+# ── Merge commits on a branch ────────────────────────────────────────────────
+
+# feat/mixed with one commit and a merge of main, and its commit picked onto main.
+# mixed [file]: a file that only the merge commit adds
+mixed() {
+  g clone switch -qc feat/mixed main
+  commit clone mixed
+  g clone switch -q main
+  commit clone meanwhile
+  g clone switch -q feat/mixed
+  g clone merge -q --no-commit main >/dev/null 2>&1
+  if [ $# -gt 0 ]; then
+    echo "$1" >"$T/clone/$1"
+    g clone add "$1"
+  fi
+  g clone commit -qm "merge main"
+  g clone switch -q main
+  g clone cherry-pick "feat/mixed^1" >/dev/null
+  g clone fetch -q
+  g clone merge -q -m sync origin/main
+  g clone push -q origin main
+}
+
+setup "keeps a branch whose merge commit has a change of its own"
+mixed only-here
+prune --only feat/mixed
+expect_rc 0
+expect_heads clone "feat/merge feat/mixed feat/new feat/open feat/rebase feat/squash main release/1"
+
+setup "deletes a rebase-merged branch with a plain merge of main"
+mixed
+prune --only feat/mixed
+expect_rc 0
+expect_out "feat/mixed  (rebase-merged)"
+expect_heads clone "feat/merge feat/new feat/open feat/rebase feat/squash main release/1"
+
 # ── Gone branches ────────────────────────────────────────────────────────────
 
 setup "a gone branch with unmerged commits needs --force"
@@ -227,6 +278,18 @@ prune_in wt --only feat/merge
 expect_rc 0
 expect_eq "$(g wt branch --show-current)" main "branch in the worktree"
 expect_heads clone "feat/new feat/open feat/rebase feat/squash main release/1"
+
+setup "switches a bare repository's worktree to the default branch"
+g . clone -q --bare remote.git bare.git
+g bare.git remote set-url origin ssh://git@forge.test/owner/repo.git
+g bare.git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+g bare.git worktree add -q "$T/wt" feat/merge
+prune_in wt --only feat/merge
+expect_rc 0
+expect_no_out "detached"
+expect_eq "$(g wt branch --show-current)" main "branch in the worktree"
+expect_eq "$(sha wt HEAD)" "$(sha remote.git main)" "commit in the worktree"
+expect_heads bare.git "feat/open feat/rebase feat/squash main release/1"
 
 setup "keeps the current branch when it cannot be left, and still does the rest"
 g clone worktree add -q "$T/wt" feat/merge

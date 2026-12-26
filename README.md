@@ -16,6 +16,7 @@ from one source tree and published as a native marketplace for both tools.
   - [technical-devlog-scribe](#technical-devlog-scribe)
   - [ship-it](#ship-it)
   - [core-essentials](#core-essentials)
+  - [file-guard](#file-guard)
   - [github-mcp](#github-mcp)
   - [gitea-mcp](#gitea-mcp)
   - [mattpocock-skills](#mattpocock-skills)
@@ -310,13 +311,46 @@ Bundles two skills:
 - `delegate-agy` hands a subtask off to the Antigravity CLI (`agy`) in
   headless mode — useful for a second opinion, external grounded research,
   or a large multi-file audit (>500 lines) that would otherwise bloat the
-  current context. Only makes sense run *from* Claude Code, so its
-  `SKILL.md` declares `targets: [claude-code]` and has no agy output.
+  current context. The job gets a scratch copy of the files it needs, the
+  terminal sandbox, a time limit and a JSON schema for its answer. Only
+  makes sense run *from* Claude Code, so its `SKILL.md` declares `targets: [claude-code]` and has no agy output.
 - `agents-housekeeping` tells an agent what to do with the uncommitted
   cleanup `agents-init` leaves when it retires an old layout (today, the
   `.gitignore` lines of the superpowers `docs/` wiring): commit it on its
   own, in the next commit or a PR of its own as the project or user
   directs, and never revert it. Built for both targets.
+
+---
+
+### `file-guard`
+
+**Purpose:** Keep agents away from files you name, such as one that holds
+credentials, in both Claude Code and agy.
+
+A `PreToolUse` hook refuses any tool call whose arguments name a listed file,
+whether it is a file tool, a search or a shell command. List the files in
+`~/.config/file-guard/files`, one name per line (`#` starts a comment; of a
+path, only the last part counts):
+
+```
+# files agents must not open
+keys.env
+```
+
+Without that file the hook does nothing. It needs `python3`. The text of an
+edit is not checked, so documentation may mention a listed name, and neither
+are the agent's questions and plans. A shell command that mentions the name is
+refused whatever it does, and a short name also matches inside longer ones. If
+the hook fails or takes over 10 seconds, the tool reports that and the call
+goes ahead.
+
+The hook only sees names. A recursive search or a copy of the whole folder
+does not name the file, so also deny the path in each tool's own settings:
+
+- Claude Code, `~/.claude/settings.json`:
+  `{"permissions": {"deny": ["Read(~/path/to/keys.env)", "Edit(~/path/to/keys.env)"]}}`
+- agy, `~/.gemini/antigravity-cli/settings.json` (absolute path; also blocks
+  writing): `{"permissions": {"deny": ["read_file(/home/you/path/to/keys.env)"]}}`
 
 ---
 
@@ -375,8 +409,8 @@ Claude Code-only.
 ## Installation
 
 This repository is a native plugin marketplace for both tools — there is no
-install script. Each plugin can be installed individually, or as one bundle
-(`rootiest-ai-all`).
+install script. Each plugin can be installed individually, or the skills of
+all of them as one bundle (`rootiest-ai-all`).
 
 ### Claude Code
 
@@ -400,7 +434,8 @@ on every push to our canonical Gitea remote. If you're pointing at a fork
 or a private mirror instead, use the full clone URL:
 `/plugin marketplace add https://git.rootiest.dev/rootiest/rootiest-ai.git`.
 
-Install everything at once:
+Install every skill at once (hooks and MCP servers come only with their own
+plugins):
 
 ```
 /plugin install rootiest-ai-all@rootiest-ai
@@ -440,6 +475,15 @@ plugins by name instead of `--all`, add `--project` to target a project's
 `.agents/` instead of the global config, or `--uninstall` to cleanly
 remove exactly what was added.
 
+What it installed is recorded in `rootiest-ai-installed.json` next to those
+files. The next run removes recorded entries that the build no longer has:
+with `--all` those of every plugin, otherwise those of the plugins you name.
+Entries of another build stay while its folder exists. Entries it did not
+install, or that you changed since, stay as they are. A skill with a name the build
+needs stops the run before anything changes; an MCP server or hook group is
+kept with a warning. Links from versions without the record are adopted when
+they point to the build being installed; remove older ones by hand.
+
 ---
 
 ## Repository Structure
@@ -456,6 +500,7 @@ plugins/<name>/
 ├── skills/<skill>/SKILL.md   # 0+ skills (YAML frontmatter: name, description, version, author)
 ├── skills/<skill>/scripts/   # optional: helper scripts, shipped with the skill
 ├── hooks.json            # optional: lifecycle hooks, Claude-shaped event → matcher groups
+├── scripts/               # optional: what hooks.json runs, as "${CLAUDE_PLUGIN_ROOT}/scripts/<file>"
 ├── mcp.json              # optional: {"mcpServers": {...}}
 ├── rules/AGENTS.md        # optional: agy-only, always-on project rules
 ├── commands/*.md          # optional: Claude Code-only slash commands
@@ -464,7 +509,9 @@ plugins/<name>/
 
 Anything else at the plugin root fails validation, since the generator would
 not ship it. Each skill directory is copied whole, so a skill reaches its
-helper scripts by a path relative to its own `SKILL.md`.
+helper scripts by a path relative to its own `SKILL.md`. Skill names must be
+unique across all plugins of a target, because the bundle and agy keep them in
+one folder; `--check` names both plugins when two clash.
 
 `hooks.json` and `mcp.json` are translated per target rather than copied
 verbatim where the two tools' schemas diverge:
@@ -480,7 +527,9 @@ verbatim where the two tools' schemas diverge:
   Claude-only — the agy output only carries `PreToolUse`/`PostToolUse`
   (kept grouped with their `matcher`) and `PreInvocation`/`PostInvocation`/
   `Stop` (flattened to agy's handler-list shape, since agy doesn't group
-  those by matcher).
+  those by matcher). `${CLAUDE_PLUGIN_ROOT}` in a hook's `command` becomes
+  agy's `${PLUGIN_ROOT}`; any other `CLAUDE_PLUGIN_*` variable that would
+  reach agy, in hooks or MCP servers, fails validation.
 - `rules/` has no Claude Code plugin equivalent and is skipped for that
   target; `commands/`/`agents/` have no agy equivalent and are skipped for
   that target.
