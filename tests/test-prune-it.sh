@@ -27,6 +27,7 @@ EOF
 stub gt <<'EOF'
 #!/bin/sh
 [ -e "$STUB/open-prs" ] || exit 1
+[ ! -x "$STUB/while-listing" ] || "$STUB/while-listing"
 case "$*" in
   "api --host https://forge.test repos/owner/repo/pulls?state=open&limit=50&page=1 "*) cat "$STUB/open-prs" ;;
   "api --host https://forge.test repos/owner/repo/pulls?state=open&limit=50&page=2 "*) ;;
@@ -156,6 +157,56 @@ prune
 expect_rc 1
 expect_heads remote.git "$ALL"
 expect_heads clone "feat/new feat/open main release/1"
+
+setup "keeps a remote branch that got a commit after the check"
+g other switch -q feat/merge
+commit other new-work
+cat >"$T/while-listing" <<'EOF'
+#!/bin/sh
+git -C "$STUB/other" push -q origin feat/merge
+EOF
+chmod +x "$T/while-listing"
+prune
+rm "$T/while-listing"
+expect_rc 1
+expect_heads remote.git "feat/merge feat/open main release/1"
+expect_eq "$(sha remote.git feat/merge)" "$(sha other feat/merge)" "the new commit"
+
+# ── Merge commits on a branch ────────────────────────────────────────────────
+
+# feat/mixed with one commit and a merge of main, and its commit picked onto main.
+# mixed [file]: a file that only the merge commit adds
+mixed() {
+  g clone switch -qc feat/mixed main
+  commit clone mixed
+  g clone switch -q main
+  commit clone meanwhile
+  g clone switch -q feat/mixed
+  g clone merge -q --no-commit main >/dev/null 2>&1
+  if [ $# -gt 0 ]; then
+    echo "$1" >"$T/clone/$1"
+    g clone add "$1"
+  fi
+  g clone commit -qm "merge main"
+  g clone switch -q main
+  g clone cherry-pick "feat/mixed^1" >/dev/null
+  g clone fetch -q
+  g clone merge -q -m sync origin/main
+  g clone push -q origin main
+}
+
+setup "keeps a branch whose merge commit has a change of its own"
+mixed only-here
+prune --only feat/mixed
+expect_rc 0
+expect_heads clone "feat/merge feat/mixed feat/new feat/open feat/rebase feat/squash main release/1"
+
+setup "deletes a rebase-merged branch with a plain merge of main"
+mixed
+prune --only feat/mixed
+expect_rc 0
+expect_out "feat/mixed  (rebase-merged)"
+expect_heads clone "feat/merge feat/new feat/open feat/rebase feat/squash main release/1"
 
 # ── Gone branches ────────────────────────────────────────────────────────────
 

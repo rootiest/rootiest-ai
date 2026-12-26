@@ -180,8 +180,9 @@ is_selected() {
 
 # Succeeds when every change on $1 is already in $base. Covers merge commits
 # and fast-forwards (ancestry), rebase merges (every commit has a
-# patch-equivalent on base), and squash merges (the branch's whole diff
-# matches one commit on base). Anything else fails, so the branch is kept.
+# patch-equivalent on base, and its merge commits add nothing of their own),
+# and squash merges (the branch's whole diff matches one commit on base).
+# Anything else fails, so the branch is kept.
 merged_reason=
 content_merged() {
   local ref=$1 out mb tree probe
@@ -190,7 +191,7 @@ content_merged() {
     return 0
   fi
   out=$(git cherry "$base" "$ref") || return 1
-  if ! grep -q '^+' <<<"$out"; then
+  if ! grep -q '^+' <<<"$out" && merges_are_plain "$ref"; then
     merged_reason=rebase-merged
     return 0
   fi
@@ -205,6 +206,17 @@ content_merged() {
     return 0
   fi
   return 1
+}
+
+# Succeeds when git makes the same merge commits on $1 by itself. 'git cherry' passes over
+# merge commits, so a resolved conflict or an extra change in one would go unnoticed.
+# Fails for a merge of three or more branches, and with a git without --remerge-diff (2.35).
+merges_are_plain() {
+  local out
+  out=$(git rev-list --min-parents=3 "$base..$1") || return 1
+  [ -z "$out" ] || return 1
+  out=$(git log --merges --remerge-diff --format= "$base..$1" 2>/dev/null) || return 1
+  [ -z "$out" ]
 }
 
 # A local branch that was created and never moved: every reflog entry is the
@@ -433,20 +445,23 @@ open_pr_heads() {
 # ── Plan: remote branches ────────────────────────────────────────────────────
 
 remote_del=()
+leases=()
 open_heads=()
 skipped=0
 if [ $do_remote = 1 ]; then
   candidates=()
   reasons=()
-  while IFS= read -r ref; do
+  shas=()
+  while IFS=' ' read -r sha ref; do
     name=${ref#"refs/remotes/$remote/"}
     [ "$name" = HEAD ] && continue
     is_protected "$name" && continue
-    if content_merged "$ref"; then
+    if content_merged "$sha"; then
       candidates+=("$name")
+      shas+=("$sha")
       reasons+=("$merged_reason")
     fi
-  done < <(git for-each-ref --format='%(refname)' "refs/remotes/$remote/")
+  done < <(git for-each-ref --format='%(objectname) %(refname)' "refs/remotes/$remote/")
 
   if [ ${#candidates[@]} -gt 0 ]; then
     if heads=$(open_pr_heads); then
@@ -460,6 +475,7 @@ if [ $do_remote = 1 ]; then
           echo "  skip    $remote/$name  (${reasons[$i]}; not named by --only)"
         else
           remote_del+=("$name")
+          leases+=("--force-with-lease=$name:${shas[$i]}")
           echo "  delete  $remote/$name  (${reasons[$i]})"
         fi
       done
@@ -580,7 +596,8 @@ failed=0
 if [ ${#remote_del[@]} -gt 0 ]; then
   echo "Deleting merged branches on '$remote':"
   printf '  %s\n' "${remote_del[@]}"
-  git push --quiet "$remote" --delete "${remote_del[@]}" || failed=1
+  # The leases refuse to delete a branch that got new commits since it was checked.
+  git push --quiet "${leases[@]}" "$remote" --delete "${remote_del[@]}" || failed=1
 fi
 
 if [ ${#local_del[@]} -gt 0 ]; then
