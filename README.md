@@ -16,6 +16,7 @@ from one source tree and published as a native marketplace for both tools.
   - [technical-devlog-scribe](#technical-devlog-scribe)
   - [ship-it](#ship-it)
   - [core-essentials](#core-essentials)
+  - [file-guard](#file-guard)
   - [github-mcp](#github-mcp)
   - [gitea-mcp](#gitea-mcp)
   - [mattpocock-skills](#mattpocock-skills)
@@ -310,13 +311,42 @@ Bundles two skills:
 - `delegate-agy` hands a subtask off to the Antigravity CLI (`agy`) in
   headless mode — useful for a second opinion, external grounded research,
   or a large multi-file audit (>500 lines) that would otherwise bloat the
-  current context. Only makes sense run *from* Claude Code, so its
+  current context. The job gets a scratch copy of the files it needs, the
+  terminal sandbox, a time limit and a JSON schema for its answer. Only makes sense run *from* Claude Code, so its
   `SKILL.md` declares `targets: [claude-code]` and has no agy output.
 - `agents-housekeeping` tells an agent what to do with the uncommitted
   cleanup `agents-init` leaves when it retires an old layout (today, the
   `.gitignore` lines of the superpowers `docs/` wiring): commit it on its
   own, in the next commit or a PR of its own as the project or user
   directs, and never revert it. Built for both targets.
+
+---
+
+### `file-guard`
+
+**Purpose:** Keep agents away from files you name, such as one that holds
+credentials, in both Claude Code and agy.
+
+A `PreToolUse` hook refuses any tool call whose arguments name a listed file,
+whether it is a file tool, a search or a shell command. List the files in
+`~/.config/file-guard/files`, one name per line (`#` starts a comment; of a
+path, only the last part counts):
+
+```
+# files agents must not open
+keys.env
+```
+
+Without that file the hook does nothing. It needs `python3`. The text of an
+edit is not checked, so documentation may mention a listed name.
+
+The hook only sees names. A recursive search or a copy of the whole folder
+does not name the file, so also deny the path in each tool's own settings:
+
+- Claude Code, `~/.claude/settings.json`:
+  `{"permissions": {"deny": ["Read(~/path/to/keys.env)", "Edit(~/path/to/keys.env)"]}}`
+- agy, `~/.gemini/antigravity-cli/settings.json` (absolute path; also blocks
+  writing): `{"permissions": {"deny": ["read_file(/home/you/path/to/keys.env)"]}}`
 
 ---
 
