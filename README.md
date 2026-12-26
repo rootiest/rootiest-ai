@@ -375,8 +375,8 @@ Claude Code-only.
 ## Installation
 
 This repository is a native plugin marketplace for both tools — there is no
-install script. Each plugin can be installed individually, or as one bundle
-(`rootiest-ai-all`).
+install script. Each plugin can be installed individually, or the skills of
+all of them as one bundle (`rootiest-ai-all`).
 
 ### Claude Code
 
@@ -400,7 +400,8 @@ on every push to our canonical Gitea remote. If you're pointing at a fork
 or a private mirror instead, use the full clone URL:
 `/plugin marketplace add https://git.rootiest.dev/rootiest/rootiest-ai.git`.
 
-Install everything at once:
+Install every skill at once (hooks and MCP servers come only with their own
+plugins):
 
 ```
 /plugin install rootiest-ai-all@rootiest-ai
@@ -456,6 +457,7 @@ plugins/<name>/
 ├── skills/<skill>/SKILL.md   # 0+ skills (YAML frontmatter: name, description, version, author)
 ├── skills/<skill>/scripts/   # optional: helper scripts, shipped with the skill
 ├── hooks.json            # optional: lifecycle hooks, Claude-shaped event → matcher groups
+├── scripts/               # optional: what hooks.json runs, as "${CLAUDE_PLUGIN_ROOT}/scripts/<file>"
 ├── mcp.json              # optional: {"mcpServers": {...}}
 ├── rules/AGENTS.md        # optional: agy-only, always-on project rules
 ├── commands/*.md          # optional: Claude Code-only slash commands
@@ -464,7 +466,9 @@ plugins/<name>/
 
 Anything else at the plugin root fails validation, since the generator would
 not ship it. Each skill directory is copied whole, so a skill reaches its
-helper scripts by a path relative to its own `SKILL.md`.
+helper scripts by a path relative to its own `SKILL.md`. Skill names must be
+unique across all plugins of a target, because the bundle and agy keep them in
+one folder; `--check` names both plugins when two clash.
 
 `hooks.json` and `mcp.json` are translated per target rather than copied
 verbatim where the two tools' schemas diverge:
@@ -480,7 +484,9 @@ verbatim where the two tools' schemas diverge:
   Claude-only — the agy output only carries `PreToolUse`/`PostToolUse`
   (kept grouped with their `matcher`) and `PreInvocation`/`PostInvocation`/
   `Stop` (flattened to agy's handler-list shape, since agy doesn't group
-  those by matcher).
+  those by matcher). `${CLAUDE_PLUGIN_ROOT}` in a hook's `command` becomes
+  agy's `${PLUGIN_ROOT}`; any other `CLAUDE_PLUGIN_*` variable that would
+  reach agy, in hooks or MCP servers, fails validation.
 - `rules/` has no Claude Code plugin equivalent and is skipped for that
   target; `commands/`/`agents/` have no agy equivalent and are skipped for
   that target.

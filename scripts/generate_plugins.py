@@ -14,6 +14,8 @@ A "plugin" is a directory under `plugins/<name>/` that may bundle any mix of:
                          of its sibling skills — narrowed to, never wider than, the
                          plugin's own `targets`)
   - hooks.json          (canonical, Claude-shaped: {"<EventName>": [<matcher-group>, ...]})
+  - scripts/            (what hooks.json runs, as "${CLAUDE_PLUGIN_ROOT}/scripts/<file>";
+                         needs a hooks.json)
   - mcp.json            ({"mcpServers": {...}}, shared shape across targets; a server
                          may carry an "agy" object that replaces it for agy only)
   - rules/AGENTS.md     (agy-only; ignored by the Claude Code target)
@@ -58,6 +60,7 @@ manifest.yaml) and skip writing any output — used as the pull-request gate.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import shutil
@@ -80,7 +83,12 @@ AGY_GROUPED_EVENTS = ("PreToolUse", "PostToolUse")
 AGY_FLAT_EVENTS = ("PreInvocation", "PostInvocation", "Stop")
 
 # Everything else at a plugin's root would be silently dropped from dist/, so reject it.
-PLUGIN_ENTRIES = {"plugin.json", "skills", "hooks.json", "mcp.json", "rules", "commands", "agents"}
+PLUGIN_ENTRIES = {"plugin.json", "skills", "hooks.json", "scripts", "mcp.json", "rules", "commands", "agents"}
+
+# The plugin's own folder: Claude Code puts its path in for ${CLAUDE_PLUGIN_ROOT}, and agy sets
+# PLUGIN_ROOT for the hooks of a plugin. scripts/install_agy.py fills it in for merged hooks.
+CLAUDE_PLUGIN_ROOT = "${CLAUDE_PLUGIN_ROOT}"
+AGY_PLUGIN_ROOT = "${PLUGIN_ROOT}"
 
 
 class ValidationError(Exception):
@@ -245,6 +253,13 @@ def discover_plugins(merged_root: Path, valid_targets: list[str]) -> list[dict]:
         mcp_path = plugin_dir / "mcp.json"
         mcp = load_json(mcp_path) if mcp_path.exists() else None
 
+        scripts_dir = plugin_dir / "scripts" if (plugin_dir / "scripts").is_dir() else None
+        if scripts_dir is not None and hooks is None:
+            raise ValidationError(
+                f"plugins/{plugin_dir.name}: scripts/ is for hooks.json, which is missing; "
+                "put a skill's helper files inside skills/<skill>/ instead"
+            )
+
         rules_dir = plugin_dir / "rules" if (plugin_dir / "rules").is_dir() else None
         commands_dir = plugin_dir / "commands" if (plugin_dir / "commands").is_dir() else None
         agents_dir = plugin_dir / "agents" if (plugin_dir / "agents").is_dir() else None
@@ -265,6 +280,7 @@ def discover_plugins(merged_root: Path, valid_targets: list[str]) -> list[dict]:
                 "external": plugin_external,
                 "skills": skills,
                 "hooks": hooks,
+                "scripts_dir": scripts_dir,
                 "mcp": mcp,
                 "rules_dir": rules_dir,
                 "commands_dir": commands_dir,
@@ -278,7 +294,44 @@ def discover_plugins(merged_root: Path, valid_targets: list[str]) -> list[dict]:
         if name in seen:
             raise ValidationError(f"duplicate plugin name '{name}'")
         seen.add(name)
+
+    for target in valid_targets:
+        check_skill_names(plugins, target)
+        if target == "agy":
+            check_agy_variables(plugins)
     return plugins
+
+
+def check_skill_names(plugins: list[dict], target: str) -> None:
+    """The bundle and agy keep the skills of every plugin in one folder, so names must differ."""
+    owners: dict[str, str] = {}
+    for p in plugins:
+        for s in active_skills(p, target):
+            skill = s["frontmatter"]["name"]
+            if skill in owners:
+                raise ValidationError(
+                    f"skill '{skill}' is in both plugins/{owners[skill]} and plugins/{p['meta']['name']} "
+                    f"(target {target}); rename one"
+                )
+            owners[skill] = p["meta"]["name"]
+
+
+def check_agy_variables(plugins: list[dict]) -> None:
+    """Refuse Claude Code's own variables where agy would get them unresolved."""
+    for p in plugins:
+        if not plugin_supports(p, "agy"):
+            continue
+        name = p["meta"]["name"]
+        outputs = {
+            "hooks.json": translate_hooks_for_agy(p["hooks"], name) if p["hooks"] else None,
+            "mcp.json": translate_mcp_for_agy(p["mcp"]) if p["mcp"] else None,
+        }
+        for file, output in outputs.items():
+            if "CLAUDE_PLUGIN_" in json.dumps(output):
+                raise ValidationError(
+                    f"plugins/{name}/{file}: agy has no CLAUDE_PLUGIN_* variables; only "
+                    f"{CLAUDE_PLUGIN_ROOT} in a hook's command is translated"
+                )
 
 
 def plugin_supports(plugin: dict, target: str) -> bool:
@@ -337,6 +390,7 @@ def clone_private_repo(url: str, ref: str, token_env: str | None, workdir: Path)
 
 
 def translate_hooks_for_agy(hooks: dict, plugin_name: str) -> "dict | None":
+    hooks = copy.deepcopy(hooks)
     agy_events: dict = {}
     for event in AGY_GROUPED_EVENTS:
         if event in hooks:
@@ -349,6 +403,11 @@ def translate_hooks_for_agy(hooks: dict, plugin_name: str) -> "dict | None":
             agy_events[event] = flat
     if not agy_events:
         return None
+    for event, entries in agy_events.items():
+        handlers = entries if event in AGY_FLAT_EVENTS else [h for g in entries for h in g.get("hooks", [])]
+        for handler in handlers:
+            if "command" in handler:
+                handler["command"] = handler["command"].replace(CLAUDE_PLUGIN_ROOT, AGY_PLUGIN_ROOT)
     return {plugin_name: agy_events}
 
 
@@ -411,6 +470,8 @@ def write_claude_plugin(plugin: dict, dest: Path) -> bool:
         (hooks_out / "hooks.json").write_text(
             json.dumps({"hooks": plugin["hooks"]}, indent=2) + "\n", encoding="utf-8"
         )
+        if plugin["scripts_dir"] is not None:
+            shutil.copytree(plugin["scripts_dir"], dest / "scripts")
 
     if plugin["mcp"] is not None:
         claude_mcp = {
@@ -515,6 +576,8 @@ def write_agy_plugin(plugin: dict, dest: Path) -> bool:
         translated = translate_hooks_for_agy(plugin["hooks"], name)
         if translated is not None:
             (dest / "hooks.json").write_text(json.dumps(translated, indent=2) + "\n", encoding="utf-8")
+            if plugin["scripts_dir"] is not None:
+                shutil.copytree(plugin["scripts_dir"], dest / "scripts")
 
     if plugin["mcp"] is not None:
         (dest / "mcp_config.json").write_text(
