@@ -10,13 +10,14 @@ default): one file name per line, "#" starts a comment line. Of a path, only the
 part counts, so a call is refused from any folder. Without a list nothing is refused.
 
 A call is refused when any of its arguments contains the name, whatever the command.
-Text being written, descriptions and the agent's answer are not looked at, so they may
-mention the file. A search or copy of the whole folder does not name the file and is not caught:
+Text being written, descriptions, and the agent's answers, questions and plans are not
+looked at, so they may mention the file. A search or copy of the whole folder does not name the file and is not caught:
 add the tool's own deny rules for the path too.
 
 Prints a refusal in the calling tool's format, or {} for "no opinion", which leaves the
 normal permission checks in charge. Exits 1 when the call or the list cannot be read;
-both tools then report the error and carry on.
+both tools then report the error and carry on. hooks.json turns every other failure into
+exit 1 too, because Claude Code takes the 2 of a missing script for a refusal.
 """
 import json
 import os
@@ -29,8 +30,11 @@ TEXT_ARGUMENTS = {
     "newstring", "oldstring", "prompt", "replacementcontent", "summary", "targetcontent", "title", "toolaction",
     "toolsummary",
 }
-# Tools that hand in an answer (agy, Claude Code): their arguments are the agent's own words.
-ANSWER_TOOLS = {"finish", "StructuredOutput"}
+# Tools of agy and Claude Code whose arguments are the agent's own words: answers, questions, plans and task lists.
+ANSWER_TOOLS = {
+    "finish", "ask_question", "notify_user",
+    "StructuredOutput", "AskUserQuestion", "ExitPlanMode", "TaskCreate", "TaskUpdate", "TodoWrite",
+}
 
 
 def guarded_names() -> list[str]:

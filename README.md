@@ -338,7 +338,11 @@ keys.env
 ```
 
 Without that file the hook does nothing. It needs `python3`. The text of an
-edit is not checked, so documentation may mention a listed name.
+edit is not checked, so documentation may mention a listed name, and neither
+are the agent's questions and plans. A shell command that mentions the name is
+refused whatever it does, and a short name also matches inside longer ones. If
+the hook fails or takes over 10 seconds, the tool reports that and the call
+goes ahead.
 
 The hook only sees names. A recursive search or a copy of the whole folder
 does not name the file, so also deny the path in each tool's own settings:

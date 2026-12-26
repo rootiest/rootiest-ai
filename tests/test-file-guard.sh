@@ -76,6 +76,15 @@ OUT=$(echo '{"toolCall": {"name": "finish", "args": {"errors": ["dummy-keys.env"
 RC=$?
 passed
 
+for tool in AskUserQuestion ExitPlanMode TaskCreate; do
+  begin "leaves alone what $tool says"
+  OUT=$(jq -n --arg t "$tool" '{tool_name: $t, tool_input: {plan: "keep dummy-keys.env", subject: "dummy-keys.env",
+    questions: [{question: "Open dummy-keys.env?"}]}}' |
+    clean_env CLAUDE_PLUGIN_ROOT="$CLAUDE_DIR" sh -c "$CLAUDE_HOOK" 2>&1)
+  RC=$?
+  passed
+done
+
 begin "a list elsewhere"
 OUT=$(echo '{"tool_input": {"command": "cat third.pem"}}' |
   clean_env FILE_GUARD_LIST=<(echo third.pem) python3 "$CLAUDE_DIR/scripts/file-guard.py" 2>&1)
@@ -87,5 +96,10 @@ OUT=$(echo nonsense | clean_env python3 "$CLAUDE_DIR/scripts/file-guard.py" 2>&1
 RC=$?
 expect_rc 1
 expect_out "file-guard: JSONDecodeError"
+
+begin "a missing script is an error, not a refusal"
+OUT=$(echo '{}' | clean_env CLAUDE_PLUGIN_ROOT="$T/nowhere" sh -c "$CLAUDE_HOOK" 2>&1)
+RC=$?
+expect_rc 1
 
 finish
