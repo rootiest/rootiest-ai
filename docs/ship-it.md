@@ -8,7 +8,9 @@ name; anything left out uses that step's defaults.
 - Never edit `dist/` or `.claude-plugin/`; CI generates them.
 
 ## push-it
-- Before pushing, run `python3 scripts/generate_plugins.py --check` and `bash tests/run.sh`.
+- Before pushing, run `python3 scripts/generate_plugins.py --check --since origin/main` and `bash tests/run.sh`.
+- Any change to files under `plugins/<name>/` must bump `version` in `plugins/<name>/plugin.json`
+  (installed copies update only when the version changes).
 - Change only `plugins/`, `scripts/`, `tests/`, `manifest.yaml`, `README.md` and `docs/`. Do not
   commit regenerated `dist/` or `.claude-plugin/` output.
 

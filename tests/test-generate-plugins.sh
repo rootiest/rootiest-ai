@@ -117,4 +117,148 @@ RC=$?
 expect_rc 1
 expect_out "was not installed by this script"
 
+# ── Version-bump checks with --since, in throwaway git repositories ──────────
+
+git_plugin() {
+  local repo=$1 name=$2 ver=$3
+  mkdir -p "$T/$repo/plugins/$name/skills/$name"
+  printf '{"name": "%s", "description": "d", "version": "%s"}\n' "$name" "$ver" >"$T/$repo/plugins/$name/plugin.json"
+  printf -- '---\nname: %s\ndescription: d\n---\n' "$name" >"$T/$repo/plugins/$name/skills/$name/SKILL.md"
+}
+g() { clean_env git -C "$T/$1" "${@:2}"; }
+commit_all() {
+  g "$1" add -A
+  g "$1" commit -qm "$2"
+}
+init_repo() {
+  begin "$1"
+  rm -rf "$T/repo" "$T/bare.git" "$T/shallow"
+  mkdir -p "$T/repo"
+  g repo init -q
+  git_plugin repo alpha 1.0.0
+  git_plugin repo beta 1.0.0
+  commit_all repo "init"
+  g repo switch -qc feat
+}
+check_since() {
+  OUT=$(clean_env python3 "$REPO_ROOT/scripts/generate_plugins.py" --source "$T/repo" --check --since "$1" 2>&1)
+  RC=$?
+}
+
+init_repo "since: unchanged"
+check_since main
+expect_rc 0
+
+init_repo "since: changed without bump"
+printf 'updated\n' >>"$T/repo/plugins/alpha/skills/alpha/SKILL.md"
+printf 'updated\n' >>"$T/repo/plugins/beta/skills/beta/SKILL.md"
+commit_all repo "touch plugins without bump"
+check_since main
+expect_rc 1
+expect_out "plugins/alpha/plugin.json: version is still 1.0.0; bump 'version' in plugins/alpha/plugin.json"
+expect_out "plugins/beta/plugin.json: version is still 1.0.0; bump 'version' in plugins/beta/plugin.json"
+
+init_repo "since: changed with bump (merge-base ignores newer main)"
+printf 'updated\n' >>"$T/repo/plugins/alpha/skills/alpha/SKILL.md"
+git_plugin repo alpha 1.0.1
+commit_all repo "bump alpha"
+g repo switch -q main
+printf 'main update\n' >>"$T/repo/plugins/beta/skills/beta/SKILL.md"
+git_plugin repo beta 1.0.1
+commit_all repo "bump beta on main"
+g repo switch -q feat
+check_since main
+expect_rc 0
+
+init_repo "since: 1.9.0 to 1.10.0"
+g repo switch -q main
+git_plugin repo alpha 1.9.0
+commit_all repo "set 1.9.0"
+g repo switch -qc feat2
+printf 'updated\n' >>"$T/repo/plugins/alpha/skills/alpha/SKILL.md"
+git_plugin repo alpha 1.10.0
+commit_all repo "bump to 1.10.0"
+check_since main
+expect_rc 0
+
+init_repo "since: lower version fails with its own message"
+g repo switch -q main
+git_plugin repo alpha 1.10.0
+commit_all repo "set 1.10.0"
+g repo switch -qc feat2
+printf 'updated\n' >>"$T/repo/plugins/alpha/skills/alpha/SKILL.md"
+git_plugin repo alpha 1.9.0
+commit_all repo "downgrade to 1.9.0"
+check_since main
+expect_rc 1
+expect_out "plugins/alpha/plugin.json: version 1.9.0 is lower than 1.10.0"
+expect_no_out "is still"
+
+init_repo "since: new plugin passes"
+git_plugin repo gamma 0.1.0
+commit_all repo "add gamma"
+check_since main
+expect_rc 0
+
+init_repo "since: deleted plugin passes"
+g repo rm -qr plugins/alpha
+commit_all repo "remove alpha"
+check_since main
+expect_rc 0
+
+init_repo "since: renamed file requires bump"
+g repo switch -q main
+printf 'note\n' >"$T/repo/plugins/alpha/skills/alpha/note.txt"
+commit_all repo "add note"
+g repo switch -qc feat2
+g repo mv plugins/alpha/skills/alpha/note.txt plugins/alpha/skills/alpha/renamed.txt
+commit_all repo "rename note"
+check_since main
+expect_rc 1
+expect_out "plugins/alpha/plugin.json: version is still 1.0.0"
+git_plugin repo alpha 1.0.1
+commit_all repo "bump after rename"
+check_since main
+expect_rc 0
+
+init_repo "since: only generated files outside plugins/ changed"
+OUT=$(clean_env python3 "$REPO_ROOT/scripts/generate_plugins.py" --source "$T/repo" --out "$T/repo" 2>&1)
+RC=$?
+expect_rc 0
+commit_all repo "generate dist"
+check_since main
+expect_rc 0
+
+init_repo "since: unknown ref fails"
+check_since no-such-branch
+expect_rc 1
+expect_out "unknown git ref"
+
+init_repo "since: missing history in shallow clone fails"
+printf 'feat\n' >>"$T/repo/plugins/alpha/skills/alpha/SKILL.md"
+commit_all repo "feat change"
+g repo switch -q main
+printf 'main\n' >>"$T/repo/plugins/beta/skills/beta/SKILL.md"
+commit_all repo "main change"
+g . clone -q --bare "$T/repo" "$T/bare.git"
+g . clone -q --depth 1 "file://$T/bare.git" "$T/shallow"
+g shallow fetch -q --depth 1 origin feat
+g shallow checkout -q FETCH_HEAD
+OUT=$(clean_env python3 "$REPO_ROOT/scripts/generate_plugins.py" --source "$T/shallow" --check --since origin/main 2>&1)
+RC=$?
+expect_rc 1
+expect_out "merge base"
+
+begin "since: requires --check and a git repository"
+OUT=$(clean_env python3 "$REPO_ROOT/scripts/generate_plugins.py" --source "$T/repo" --since main 2>&1)
+RC=$?
+expect_rc 1
+expect_out "--since requires --check"
+rm -rf "$T/src"
+plugin one '"version": "1.0.0"'
+OUT=$(clean_env python3 "$REPO_ROOT/scripts/generate_plugins.py" --source "$T/src" --check --since main 2>&1)
+RC=$?
+expect_rc 1
+expect_out "cannot inspect git history"
+
 finish

@@ -25,11 +25,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
       - run: pip install -r scripts/requirements.txt
-      - run: python3 scripts/generate_plugins.py --check
+      - env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: python3 scripts/generate_plugins.py --check --since "$BASE_REF"
       - name: Tests
         run: bash tests/run.sh
       - name: ShellCheck scripts

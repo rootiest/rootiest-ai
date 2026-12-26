@@ -593,10 +593,16 @@ CI (`.github/workflows/plugins.yml`) runs the generator on every push to
 `main` that touches `plugins/`, `manifest.yaml`, or the generator itself,
 and commits the regenerated output; it can also be re-run on demand from
 the Actions tab (`workflow_dispatch`). Pull requests run the same generator
-in `--check` mode to catch missing/invalid `plugin.json`/`SKILL.md`
-frontmatter before merge, and `bash tests/run.sh`, which tests the generator
-output and `ship-it`'s scripts in throwaway repositories with stub forge CLIs
-(it needs `git`, `jq` and the generator's Python requirements).
+with `--check --since "$BASE_REF"` (where `BASE_REF` is `origin/<base_ref>`,
+with `fetch-depth: 0`) to catch missing/invalid `plugin.json`/`SKILL.md`
+frontmatter and require a higher semantic `version` in `plugins/<name>/plugin.json`
+whenever any file in `plugins/<name>/` changed since the merge base (installed
+copies are updated only when `version` changes; added or removed plugins pass,
+and generated files outside `plugins/<name>/` do not trigger a bump). `--since` requires `--check`, and an unknown ref or missing git history fails
+validation. Pull requests also run `bash tests/run.sh`,
+which tests the generator output and `ship-it`'s scripts in throwaway
+repositories with stub forge CLIs (it needs `git`, `jq` and the generator's
+Python requirements).
 
 Don't hand-edit anything under `.claude-plugin/` or `dist/` — edit the
 source plugin or `manifest.yaml` and let the generator regenerate them.
