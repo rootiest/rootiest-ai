@@ -312,8 +312,8 @@ Bundles two skills:
   headless mode — useful for a second opinion, external grounded research,
   or a large multi-file audit (>500 lines) that would otherwise bloat the
   current context. The job gets a scratch copy of the files it needs, the
-  terminal sandbox, a time limit and a JSON schema for its answer. Only makes sense run *from* Claude Code, so its
-  `SKILL.md` declares `targets: [claude-code]` and has no agy output.
+  terminal sandbox, a time limit and a JSON schema for its answer. Only
+  makes sense run *from* Claude Code, so its `SKILL.md` declares `targets: [claude-code]` and has no agy output.
 - `agents-housekeeping` tells an agent what to do with the uncommitted
   cleanup `agents-init` leaves when it retires an old layout (today, the
   `.gitignore` lines of the superpowers `docs/` wiring): commit it on its
