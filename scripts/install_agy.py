@@ -18,8 +18,9 @@ project's git root (--project).
 
 <root>/rootiest-ai-installed.json records what was installed. Each run removes the
 recorded entries that the build no longer has (with --all, of every plugin, else of the
-named ones). Skills, servers and hooks this script did not install are never replaced
-or removed. A server or hook group it did install is updated even if it was edited since.
+named ones), but not those of another build whose folder still exists. Skills, servers
+and hooks that this script did not install, or that were changed since, are never
+replaced or removed.
 
 Run `scripts/generate_plugins.py` first to produce `dist/agy/**`; this
 script only consumes that output, it doesn't generate anything itself.
@@ -30,8 +31,10 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -59,8 +62,30 @@ def load_json(path: Path) -> dict:
 
 
 def write_json(path: Path, data: dict) -> None:
+    """Replace the file in one step, so an interrupted run leaves the old or the new one, never half."""
+    path = Path(os.path.realpath(path))  # keep a link to a file elsewhere
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=2) + "\n")
+        if path.exists():
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def lock(root: Path):
+    """Wait for another run on the same folder. Held until the returned file is closed."""
+    try:
+        import fcntl
+    except ImportError:  # Windows
+        return None
+    fd = os.open(root, os.O_RDONLY)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
 
 
 def resolve_target_root(project: bool) -> Path:
@@ -120,20 +145,29 @@ def fingerprint(kind: str, value) -> str:
 class Target:
     """agy's config folder, and the record of what this script put there.
 
-    The record maps kind -> entry name -> {"plugin", "installed"}. Only entries in it, or
-    identical to the current build (installed before there was a record), count as ours.
+    The record maps kind -> entry name -> {"plugin", "dist", "installed"}. Only entries that
+    are as recorded, or identical to the current build (installed before there was a record),
+    count as ours.
     """
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, dist_agy: Path):
         self.root = root
+        self.dist = str(dist_agy)
         self.record_path = root / RECORD_NAME
         record = load_json(self.record_path)
-        self.record = {kind: dict(record.get(kind, {})) for kind in KINDS}
+        self.record = {kind: record.get(kind, {}) for kind in KINDS}
+        for entries in self.record.values():
+            if not isinstance(entries, dict) or not all(isinstance(info, dict) for info in entries.values()):
+                raise InstallError(f"{self.record_path}: damaged; move it aside and run again")
         self.configs = {kind: load_json(root / file) for kind, file in CONFIG_FILES.items()}
+        if self.configs["mcp"].get("mcpServers") is None:
+            self.configs["mcp"]["mcpServers"] = {}
+        if not isinstance(self.configs["mcp"]["mcpServers"], dict):
+            raise InstallError(f"{root / CONFIG_FILES['mcp']}: mcpServers is not a JSON object")
 
     def _entries(self, kind: str) -> dict:
         config = self.configs[kind]
-        return config.setdefault("mcpServers", {}) if kind == "mcp" else config
+        return config["mcpServers"] if kind == "mcp" else config
 
     def current(self, kind: str, name: str) -> "str | None":
         """Fingerprint of the entry that is there now, "" for a real file or folder, None for nothing."""
@@ -150,6 +184,11 @@ class Target:
         now = self.current(kind, name)
         return now is not None and now in (self.record[kind].get(name, {}).get("installed"), built)
 
+    def is_retired(self, kind: str, name: str) -> bool:
+        """Whether an entry that this build lacks may go: not if another build, still there, has it."""
+        dist = self.record[kind][name].get("dist", self.dist)
+        return dist == self.dist or not Path(dist).is_dir()
+
     def install(self, kind: str, name: str, plugin: str, value) -> None:
         if kind == "skills":
             link = self.root / "skills" / name
@@ -157,10 +196,10 @@ class Target:
             if link.is_symlink():
                 link.unlink()
             link.symlink_to(value)
-        else:
+        elif self._entries(kind).get(name) != value:
             self._entries(kind)[name] = value
             self._save_config(kind)
-        self.record[kind][name] = {"plugin": plugin, "installed": fingerprint(kind, value)}
+        self.record[kind][name] = {"plugin": plugin, "dist": self.dist, "installed": fingerprint(kind, value)}
         self._save_record()
 
     def remove(self, kind: str, name: str, built: "str | None" = None) -> None:
@@ -206,20 +245,20 @@ def install_plugins(names: list[str], dist_agy: Path, target: Target, everything
     for kind in KINDS:
         wanted = {entry for entries in built.values() for entry in entries[kind]}
         for entry, info in sorted(target.record[kind].items()):
-            if entry not in wanted and (everything or info.get("plugin") in names):
+            if entry not in wanted and (everything or info.get("plugin") in names) and target.is_retired(kind, entry):
                 target.remove(kind, entry)
 
     for name, entries in built.items():
         print(f"{name}:")
         for kind in KINDS:
             for entry, value in entries[kind].items():
-                foreign = target.current(kind, entry) is not None and not (
-                    entry in target.record[kind] or target.is_ours(kind, entry, fingerprint(kind, value))
+                foreign = target.current(kind, entry) is not None and not target.is_ours(
+                    kind, entry, fingerprint(kind, value)
                 )
                 if foreign and kind != "skills":
                     print(
                         f"warning: kept {kind} '{entry}' in {target.root / CONFIG_FILES[kind]}: this script did not "
-                        f"install it; remove it to get the one from '{name}'",
+                        f"install it as it is now; remove it to get the one from '{name}'",
                         file=sys.stderr,
                     )
                     continue
@@ -262,6 +301,9 @@ def main() -> int:
     try:
         dist_agy = Path(args.dist_dir).expanduser().resolve() if args.dist_dir else ROOT / "dist" / "agy"
         target_root = resolve_target_root(args.project)
+        if not args.uninstall:
+            target_root.mkdir(parents=True, exist_ok=True)
+        held = lock(target_root) if target_root.is_dir() else None  # noqa: F841 (released on exit)
 
         bundle_id = None
         manifest_path = ROOT / "manifest.yaml"
@@ -270,7 +312,7 @@ def main() -> int:
 
             bundle_id = yaml.safe_load(manifest_path.read_text(encoding="utf-8")).get("bundle", {}).get("id")
 
-        target = Target(target_root)
+        target = Target(target_root, dist_agy)
 
         if args.all and args.uninstall:
             recorded = {info.get("plugin") for kind in KINDS for info in target.record[kind].values()}
@@ -291,7 +333,7 @@ def main() -> int:
             install_plugins(names, dist_agy, target, everything=args.all)
 
         return 0
-    except InstallError as e:
+    except (InstallError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

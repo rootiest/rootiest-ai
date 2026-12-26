@@ -478,7 +478,8 @@ remove exactly what was added.
 What it installed is recorded in `rootiest-ai-installed.json` next to those
 files. The next run removes recorded entries that the build no longer has:
 with `--all` those of every plugin, otherwise those of the plugins you name.
-Entries it did not install stay as they are. A skill with a name the build
+Entries of another build stay while its folder exists. Entries it did not
+install, or that you changed since, stay as they are. A skill with a name the build
 needs stops the run before anything changes; an MCP server or hook group is
 kept with a warning. Links from versions without the record are adopted when
 they point to the build being installed; remove older ones by hand.

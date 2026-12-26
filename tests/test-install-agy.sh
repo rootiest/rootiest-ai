@@ -146,6 +146,67 @@ install --all
 expect_rc 0
 expect_eq "$(jq -r '.mcpServers["server-a"].command' "$CONFIG/mcp_config.json")" newer "command"
 
+setup "keeps a server and a hook that were changed since"
+install --all
+jq '.mcpServers["server-a"].disabled = true' "$CONFIG/mcp_config.json" >"$T/edited" && cp "$T/edited" "$CONFIG/mcp_config.json"
+jq '.a.enabled = false' "$CONFIG/hooks.json" >"$T/edited" && cp "$T/edited" "$CONFIG/hooks.json"
+mcp a server-a newer
+install --all
+expect_rc 0
+expect_out "kept mcp 'server-a'"
+expect_eq "$(jq -c '.mcpServers["server-a"]' "$CONFIG/mcp_config.json")" '{"command":"run-a","disabled":true}' "server"
+expect_eq "$(jq .a.enabled "$CONFIG/hooks.json")" false "hook switch"
+
+setup "keeps what another build installed"
+install --all
+mkdir -p "$T/other/b/skills"
+cp -R "$DIST/b/skills/three" "$T/other/b/skills/"
+DIST=$T/other install --all
+expect_rc 0
+expect_eq "$(names)" "one three two" "skills"
+expect_eq "$(servers)" server-a "servers"
+rm -r "$DIST"
+DIST=$T/other install --all
+expect_rc 0
+expect_eq "$(names)" three "skills once the other build is gone"
+
+setup "keeps the config's link and permissions"
+echo '{"other": 1, "mcpServers": null}' >"$T/elsewhere.json"
+chmod 600 "$T/elsewhere.json"
+ln -s "$T/elsewhere.json" "$CONFIG/mcp_config.json"
+install --all
+expect_rc 0
+expect_eq "$(readlink "$CONFIG/mcp_config.json")" "$T/elsewhere.json" "link"
+expect_eq "$(stat -c %a "$T/elsewhere.json")" 600 "permissions"
+expect_eq "$(servers)" server-a "servers"
+
+setup "keeps the config when it cannot be written in full"
+echo '{"other": 1}' >"$CONFIG/mcp_config.json"
+mcp a server-a "$(printf '%05000d' 0)"
+OUT=$(ulimit -f 1; trap '' XFSZ; clean_env python3 "$REPO_ROOT/scripts/install_agy.py" --dist-dir "$DIST" --all 2>&1)
+RC=$?
+expect_rc 1
+expect_eq "$(jq -c . "$CONFIG/mcp_config.json")" '{"other":1}' "config"
+expect_eq "$(find "$CONFIG" -name '.*.json.*')" "" "leftover files"
+
+for damage in '{"skills": []}' '{"skills": {"one": "x"}}' '{"ski'; do
+  setup "changes nothing with a damaged record: $damage"
+  echo "$damage" >"$CONFIG/rootiest-ai-installed.json"
+  install --all
+  expect_rc 1
+  expect_out "error: "
+  expect_no_out "Traceback"
+  expect_eq "$(names)" "" "skills"
+done
+
+setup "waits for another run"
+flock "$CONFIG" sleep 1 &
+sleep 0.3
+install --all
+expect_rc 0
+kill -0 $! 2>/dev/null && [ "$(jobs -r | wc -l)" != 0 ] && fail "did not wait"
+wait
+
 setup "the record holds no server settings"
 mcp a server-a sample-token
 install --all
