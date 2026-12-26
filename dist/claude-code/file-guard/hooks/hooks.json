@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/file-guard.py\" || exit 1",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

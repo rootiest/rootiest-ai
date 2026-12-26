@@ -23,6 +23,14 @@
       "source": "./dist/claude-code/date-time"
     },
     {
+      "name": "file-guard",
+      "description": "Hook that refuses tool calls naming a file you listed, such as one that holds credentials.",
+      "author": {
+        "name": "Rootiest"
+      },
+      "source": "./dist/claude-code/file-guard"
+    },
+    {
       "name": "gitea-mcp",
       "description": "Connects Claude Code/agy to a Gitea instance via the official gitea-mcp server, authenticated with GITEA_HOST/GITEA_ACCESS_TOKEN you set locally.",
       "author": {

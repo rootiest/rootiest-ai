@@ -1,0 +1,8 @@
+{
+  "name": "file-guard",
+  "description": "Hook that refuses tool calls naming a file you listed, such as one that holds credentials.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Rootiest"
+  }
+}
