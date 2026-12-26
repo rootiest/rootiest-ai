@@ -649,8 +649,7 @@ def install_local(manifest: dict, out_dir: Path) -> None:
             text=True,
         )
         print(result.stdout, end="")
-        if result.returncode != 0:
-            print(result.stderr, end="", file=sys.stderr)
+        print(result.stderr, end="", file=sys.stderr)
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
