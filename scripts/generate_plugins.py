@@ -56,6 +56,9 @@ Regenerates, under --out (default: repo root, i.e. today's committed paths):
 
 Run with --check to only validate the SSoT (plugin.json/SKILL.md frontmatter,
 manifest.yaml) and skip writing any output — used as the pull-request gate.
+Add --since <git ref> with --check to also fail when any file under a plugin
+directory changed between the merge base of <git ref> and HEAD without a
+higher semantic version in that plugin's plugin.json.
 """
 from __future__ import annotations
 
@@ -63,6 +66,7 @@ import argparse
 import copy
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -654,12 +658,212 @@ def install_local(manifest: dict, out_dir: Path) -> None:
             raise ValidationError("the agy part was not installed")
 
 
+# ── Version-Bump Checks ──────────────────────────────────────────────────────
+
+_SEMVER_RE = re.compile(
+    r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
+)
+
+
+def parse_semver(value: str, context: str) -> "tuple[tuple[int, int, int], tuple[str, ...] | None]":
+    if not isinstance(value, str):
+        raise ValidationError(f"{context}: version must be a string, got {type(value).__name__}")
+    m = _SEMVER_RE.match(value)
+    if not m:
+        raise ValidationError(f"{context}: invalid semantic version '{value}'")
+    core = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    prerelease = tuple(m.group(4).split(".")) if m.group(4) is not None else None
+    return core, prerelease
+
+
+def compare_semver(
+    a: "tuple[tuple[int, int, int], tuple[str, ...] | None]",
+    b: "tuple[tuple[int, int, int], tuple[str, ...] | None]",
+) -> int:
+    """Return >0 if a > b, 0 if a == b, <0 if a < b per SemVer 2.0.0."""
+    if a[0] != b[0]:
+        return 1 if a[0] > b[0] else -1
+    pa, pb = a[1], b[1]
+    if pa is None and pb is None:
+        return 0
+    if pa is None:
+        return 1
+    if pb is None:
+        return -1
+    for ia, ib in zip(pa, pb):
+        if ia == ib:
+            continue
+        na, nb = ia.isdigit(), ib.isdigit()
+        if na and nb:
+            return 1 if int(ia) > int(ib) else -1
+        if na != nb:
+            return -1 if na else 1
+        return 1 if ia > ib else -1
+    if len(pa) != len(pb):
+        return 1 if len(pa) > len(pb) else -1
+    return 0
+
+
+def _run_git(repo: Path, *args: str) -> "subprocess.CompletedProcess[str]":
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+    )
+
+
+def _git_show_optional(git_root: Path, rev: str, rel_path: str) -> "str | None":
+    probe = _run_git(git_root, "ls-tree", "--full-tree", "-z", rev, "--", rel_path)
+    if probe.returncode != 0:
+        raise ValidationError(f"git ls-tree failed for {rev}:{rel_path}: {probe.stderr.strip()}")
+    if not probe.stdout:
+        return None
+    res = _run_git(git_root, "show", f"{rev}:{rel_path}")
+    if res.returncode != 0:
+        raise ValidationError(f"git show failed for {rev}:{rel_path}: {res.stderr.strip()}")
+    return res.stdout
+
+
+def _changed_plugins_between(git_root: Path, plugins_prefix: str, base_sha: str, head_sha: str) -> set[str]:
+    diff = _run_git(git_root, "-c", "diff.renames=true", "diff", "--name-status", "-z", base_sha, head_sha)
+    if diff.returncode != 0:
+        raise ValidationError(f"git diff failed between {base_sha} and {head_sha}: {diff.stderr.strip()}")
+
+    tokens = diff.stdout.split("\0")
+    if tokens and tokens[-1] == "":
+        tokens.pop()
+
+    changed: set[str] = set()
+    i = 0
+    while i < len(tokens):
+        status = tokens[i]
+        i += 1
+        if status.startswith("R"):
+            paths = tokens[i : i + 2]
+            i += 2
+        elif status.startswith("C"):
+            paths = tokens[i + 1 : i + 2]
+            i += 2
+        else:
+            paths = tokens[i : i + 1]
+            i += 1
+
+        for path in paths:
+            if not path.startswith(plugins_prefix):
+                continue
+            rest = path[len(plugins_prefix) :]
+            parts = rest.split("/", 1)
+            if len(parts) == 2 and parts[0] and parts[1]:
+                changed.add(parts[0])
+    return changed
+
+
+def check_version_bumps(source_root: Path, since_ref: str) -> None:
+    """Require a higher semantic version in plugin.json for every plugin changed since merge-base(since_ref, HEAD)."""
+    top_res = _run_git(source_root, "rev-parse", "--show-toplevel")
+    if top_res.returncode != 0:
+        detail = top_res.stderr.strip() or "not a git repository"
+        raise ValidationError(f"{source_root}: cannot inspect git history ({detail})")
+    git_root = Path(top_res.stdout.strip()).resolve()
+    try:
+        plugins_rel = (source_root.resolve() / "plugins").relative_to(git_root)
+    except ValueError:
+        raise ValidationError(f"{source_root}: plugins directory is outside git repository {git_root}")
+    plugins_prefix = "" if plugins_rel == Path(".") else f"{plugins_rel.as_posix()}/"
+
+    head_res = _run_git(git_root, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}")
+    if head_res.returncode != 0:
+        raise ValidationError(f"cannot resolve HEAD in {git_root}: {head_res.stderr.strip()}")
+    head_sha = head_res.stdout.strip()
+
+    if not since_ref:
+        raise ValidationError("unknown git ref ''")
+    ref_res = _run_git(git_root, "rev-parse", "--verify", "--end-of-options", f"{since_ref}^{{commit}}")
+    if ref_res.returncode != 0:
+        raise ValidationError(f"unknown git ref '{since_ref}': {ref_res.stderr.strip()}")
+    ref_sha = ref_res.stdout.strip()
+
+    mb_res = _run_git(git_root, "merge-base", ref_sha, head_sha)
+    if mb_res.returncode != 0 or not mb_res.stdout.strip():
+        raise ValidationError(f"cannot find merge base between '{since_ref}' and HEAD (missing history?)")
+    base_sha = mb_res.stdout.strip()
+
+    changed_plugins = _changed_plugins_between(git_root, plugins_prefix, base_sha, head_sha)
+    errors: list[str] = []
+    for name in sorted(changed_plugins):
+        manifest_rel = f"{plugins_prefix}{name}/plugin.json"
+        head_raw = _git_show_optional(git_root, head_sha, manifest_rel)
+        if head_raw is None:
+            continue
+        base_raw = _git_show_optional(git_root, base_sha, manifest_rel)
+        if base_raw is None:
+            continue
+
+        try:
+            head_meta = json.loads(head_raw)
+        except json.JSONDecodeError as e:
+            errors.append(f"{manifest_rel}: invalid JSON at HEAD ({e})")
+            continue
+        try:
+            base_meta = json.loads(base_raw)
+        except json.JSONDecodeError as e:
+            errors.append(f"{manifest_rel}: invalid JSON at merge base ({e})")
+            continue
+
+        old_ver_str = base_meta.get("version")
+        new_ver_str = head_meta.get("version")
+
+        if not new_ver_str:
+            if old_ver_str:
+                errors.append(
+                    f"{manifest_rel}: missing 'version' (was {old_ver_str}); "
+                    f"set 'version' in {manifest_rel} higher than {old_ver_str}"
+                )
+            else:
+                errors.append(f"{manifest_rel}: missing 'version'; set a semantic 'version' in {manifest_rel}")
+            continue
+
+        try:
+            new_ver = parse_semver(new_ver_str, manifest_rel)
+        except ValidationError as e:
+            errors.append(str(e))
+            continue
+
+        if not old_ver_str:
+            continue
+
+        try:
+            old_ver = parse_semver(old_ver_str, f"{manifest_rel} at merge base")
+        except ValidationError as e:
+            errors.append(str(e))
+            continue
+
+        cmp = compare_semver(new_ver, old_ver)
+        if cmp == 0:
+            errors.append(f"{manifest_rel}: version is still {old_ver_str}; bump 'version' in {manifest_rel}")
+        elif cmp < 0:
+            errors.append(
+                f"{manifest_rel}: version {new_ver_str} is lower than {old_ver_str}; "
+                f"set 'version' in {manifest_rel} higher than {old_ver_str}"
+            )
+
+    if errors:
+        raise ValidationError("\nerror: ".join(errors))
+
+
 # ── CLI ───────────────────────────────────────────────────────────────────────
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="validate only, write nothing")
+    parser.add_argument(
+        "--since",
+        metavar="REF",
+        help="with --check, fail if a plugin changed since the merge base of REF and HEAD without bumping plugin.json version",
+    )
     parser.add_argument(
         "--source",
         action="append",
@@ -688,6 +892,9 @@ def main() -> int:
     args = parse_args(sys.argv[1:])
 
     try:
+        if args.since is not None and not args.check:
+            raise ValidationError("--since requires --check")
+
         manifest = load_manifest()
         for target in manifest["targets"]:
             if target not in GENERATORS:
@@ -707,6 +914,8 @@ def main() -> int:
             plugins = discover_plugins(merged_root, manifest["targets"])
 
             if args.check:
+                if args.since is not None:
+                    check_version_bumps(source_roots[-1], args.since)
                 print(f"OK: {len(plugins)} plugin(s), {len(manifest['targets'])} target(s) validated")
                 return 0
 
