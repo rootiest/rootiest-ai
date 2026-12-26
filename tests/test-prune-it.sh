@@ -59,7 +59,7 @@ branch() {
 # only. No PR is open.
 setup() {
   begin "$1"
-  rm -rf "$T/remote.git" "$T/clone" "$T/other" "$T/wt" "$T/offline"
+  rm -rf "$T/remote.git" "$T/bare.git" "$T/clone" "$T/other" "$T/wt" "$T/offline"
   : >"$T/open-prs"
   g . init -q --bare remote.git
   g . clone -q ssh://git@forge.test/owner/repo.git clone 2>/dev/null
@@ -227,6 +227,18 @@ prune_in wt --only feat/merge
 expect_rc 0
 expect_eq "$(g wt branch --show-current)" main "branch in the worktree"
 expect_heads clone "feat/new feat/open feat/rebase feat/squash main release/1"
+
+setup "switches a bare repository's worktree to the default branch"
+g . clone -q --bare remote.git bare.git
+g bare.git remote set-url origin ssh://git@forge.test/owner/repo.git
+g bare.git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+g bare.git worktree add -q "$T/wt" feat/merge
+prune_in wt --only feat/merge
+expect_rc 0
+expect_no_out "detached"
+expect_eq "$(g wt branch --show-current)" main "branch in the worktree"
+expect_eq "$(sha wt HEAD)" "$(sha remote.git main)" "commit in the worktree"
+expect_heads bare.git "feat/open feat/rebase feat/squash main release/1"
 
 setup "keeps the current branch when it cannot be left, and still does the rest"
 g clone worktree add -q "$T/wt" feat/merge

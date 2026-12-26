@@ -536,6 +536,10 @@ leave_current() {
     return 0
   fi
   wtpath=$(git for-each-ref --format='%(worktreepath)' "refs/heads/$default")
+  # A bare repository's HEAD names a branch without checking it out.
+  if [ -n "$wtpath" ] && [ "$(git -C "$wtpath" rev-parse --is-bare-repository 2>/dev/null)" = true ]; then
+    wtpath=
+  fi
   if [ -z "$wtpath" ]; then
     git switch --quiet "$default" || return 1
     current=$default
