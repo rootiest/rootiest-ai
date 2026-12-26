@@ -108,4 +108,13 @@ expect_rc 0
 generate
 expect_rc 0
 
+start "--install-local fails when agy's part does"
+plugin one
+skill one same
+mkdir -p "$T/home/.gemini/config/skills/same"
+OUT=$(clean_env python3 "$REPO_ROOT/scripts/generate_plugins.py" --source "$T/src" --out "$T/made" --install-local 2>&1)
+RC=$?
+expect_rc 1
+expect_out "was not installed by this script"
+
 finish

@@ -650,6 +650,8 @@ def install_local(manifest: dict, out_dir: Path) -> None:
         )
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)
+        if result.returncode != 0:
+            raise ValidationError("the agy part was not installed")
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
