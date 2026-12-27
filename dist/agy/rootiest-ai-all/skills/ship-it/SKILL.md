@@ -1,7 +1,7 @@
 ---
 name: ship-it
 description: Ships pending work end to end - syncs docs and audits code, opens a PR, waits for CI, merges with approval, syncs main, prunes merged branches, and deploys. "Full-ship" or "fully-ship" runs it all without stopping for approvals.
-version: 3.3.0
+version: 3.4.0
 user-invocable: true
 author: Rootiest
 ---
@@ -21,7 +21,7 @@ have to rediscover it.
 
 ## Project instructions
 Before Phase 1, look for the project's ship-it instructions once and use the first file that
-exists:
+exists. Read the whole file in one call, then don't read it again:
 
 1. `AGENTS_ship-it.md` in the repo root
 2. `AGENTS/AGENTS_ship-it.md`
@@ -120,7 +120,9 @@ One summary covering every phase that ran. On a full-ship, say so first, list ea
 stood in for, and any step that still asked and why. Then: docs changes, the PR link, CI results
 (PR head and merge commit), the merge and any approval rule applied, commits pulled into `main`, branches
 deleted and kept, and the deploy result (or that there was nothing to deploy). End with
-`prune-it`'s offer of other merged branches, if it made one. Name the project
+`prune-it`'s offer of other merged branches, if it made one, and after it free up the context as
+`prune-it`'s "Afterwards" section describes (a compaction request, or a line suggesting `/clear` or
+`/compact`), as the project's `## prune-it` section sets it. Skip that when the run merged nothing. Name the project
 instructions file used, or say there was none.
 
 If there was none and a step had to work out something project-specific (which checks to run,

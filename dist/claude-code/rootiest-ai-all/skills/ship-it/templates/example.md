@@ -47,6 +47,7 @@ name; anything left out uses that step's defaults.
 ## prune-it
 - Keep `demo` (`--keep demo`): it backs the public demo site.
 - Prune all merged branches without asking, not only this session's.
+- Suggest `/clear` afterwards: tasks here are independent.
 
 ## deploy-it
 Two environments: **staging** (the default) and **production**. Both run
