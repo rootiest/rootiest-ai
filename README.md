@@ -20,7 +20,7 @@ from one source tree and published as a native marketplace for both tools.
   - [github-mcp](#github-mcp)
   - [gitea-mcp](#gitea-mcp)
   - [mattpocock-skills](#mattpocock-skills)
-  - [inline-images](#inline-images)
+  - [inline-images (deprecated)](#inline-images)
 - [Installation](#installation)
   - [Claude Code](#claude-code)
   - [Antigravity CLI (agy)](#antigravity-cli-agy)
@@ -389,6 +389,10 @@ vendored or copied. Claude Code-only; see
 ---
 
 ### `inline-images`
+
+> **Deprecated.** Claude Code now draws images in the terminal itself, so with
+> this plugin they appear twice. Remove it with
+> `claude plugin uninstall inline-images@rootiest-ai`.
 
 **Purpose:** Draw PNG images inline in the Claude Code terminal instead of a
 one-line `[image] file.png` reference: the images Claude reads, the ones it
