@@ -1,7 +1,7 @@
 ---
 name: merge-it
 description: Merges one PR or a set of PRs in the right order (stacks bottom-up), after checking CI and reviews, with user approval unless the project's rules allow merging without it. Waits for post-merge automated commits between merges.
-version: 3.4.0
+version: 3.4.1
 user-invocable: true
 author: Rootiest
 ---
@@ -91,7 +91,9 @@ since everything stacked above it has to wait anyway.
 
 ## Step 4: Merge
 Use the project's merge method, else the repository default (merge commit).
-- Gitea: `gt pr merge <n> --method <merge|squash|rebase|rebase-merge>`
+- Gitea: `gt pr merge <n> --method <merge|squash|rebase|rebase-merge> --yes`. Without a terminal
+  `gt` refuses to merge unless `--yes` is given; it only skips `gt`'s own prompt and never replaces
+  the approval from Step 3.
 - GitHub: `gh pr merge <n> --<merge|squash|rebase>`
 
 Do not delete the head branch here; `/ship-it:prune-it` does that. Confirm the merge and get the
