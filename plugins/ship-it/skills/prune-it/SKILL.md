@@ -1,7 +1,7 @@
 ---
 name: prune-it
 description: Syncs the default branch and deletes merged or orphaned branches, this session's own without asking and others once the user agrees. Runs by itself after every merge.
-version: 3.1.2
+version: 3.2.0
 user-invocable: true
 author: Rootiest
 ---
@@ -24,8 +24,8 @@ section wins; anything it leaves out falls back to the defaults. No file, or no 
 section, means use the defaults. Say in your report which file and section you used, or that
 there were none.
 
-Things the section typically sets: `--keep` names, and any change to the approval policy below
-(see "Project overrides").
+Things the section typically sets: `--keep` names, any change to the approval policy below
+(see "Project overrides"), and what to suggest about the context afterwards.
 
 ## Objective
 Sweep up after merged work: fetch and prune the remote, fast-forward the default branch, and
@@ -158,8 +158,11 @@ The script is `scripts/prune-it.sh` in this skill's directory (the directory hol
 SKILL.md). Use its absolute path; it is not on `PATH`. Run it from inside the target repository.
 
 1. Print the full plan without changing anything (it does fetch and prune remote-tracking refs).
-   Don't pass `--only` here, so the plan shows every branch that qualifies:
+   Don't pass `--only` here, so the plan shows every branch that qualifies. Print the project's
+   rules in the same command, unless the caller handed them to you. A `--keep` or `--local-only`
+   they ask for goes into the next step, and a kept branch stays out of the plan you show:
    ```bash
+   bash "<skill-dir>/../ship-it/scripts/project-rules.sh" ship-it prune-it
    bash "<skill-dir>/scripts/prune-it.sh" --dry-run [flags]
    ```
    If it printed `Nothing to delete.`, report that and stop.
@@ -189,3 +192,34 @@ SKILL.md). Use its absolute path; it is not on `PATH`. Run it from inside the ta
 5. Report what was deleted (local and remote), what was offered and the answer, what was kept and
    why, a worktree the script left detached, and the `Deleted branch <name> (was <sha>)` lines, so
    the user can restore a local branch with `git branch <name> <sha>`.
+
+## Afterwards: free up the context
+A finished merge is the best moment to drop a long conversation: every later call re-sends all of
+it. When this skill ends the run, do one of these; under `/ship-it`, leave it to the final report.
+
+- **With a tool that requests a compaction** (such as `request_compact` from the `smart-compact`
+  plugin): call it as the last step, with what the summary must keep: the outcome, open
+  follow-ups, and the next step if there is one. It decides whether to ask the user first. If it
+  turns the request down because the context is still small, say nothing more. Don't call it while
+  an offer or question is waiting for an answer, or when the project or user chose `/clear`;
+  suggest a command as below instead.
+- **Without one**: close the report with one line that suggests `/clear` or `/compact`. The user
+  has to type these: a skill can't run them. Don't wait for an answer.
+
+| Situation | Suggest (the default, "auto") |
+|-----------|-------------------------------|
+| The task is done and nothing is left to continue | `/clear` |
+| Work goes on in this conversation: a next step, an open PR, a failed deploy | `/compact <what to keep>`, with the focus filled in, e.g. `/compact keep the plan for PR 2 and its open issues` |
+
+- If an offer or question is still open (such as step 4's), put it first and say to answer it
+  before clearing.
+- Before suggesting `/clear`, name anything that exists only in this conversation, such as a
+  follow-up nobody wrote down, so it isn't lost.
+- Do this once per finished run. Leave it out in a sub-agent or a run with nobody to read it,
+  when more merges follow in this run, and when nothing was merged since the last suggestion
+  and the user only asked for a branch cleanup.
+- In a tool without these commands, name its equivalent or leave the line out.
+
+The project's `## prune-it` section, or the user, can set this: "Suggest `/clear`" or "Suggest
+`/compact`" always names that one, "Suggest both" lets the user pick, and "Don't suggest clearing
+the context" turns all of this off, the tool included.

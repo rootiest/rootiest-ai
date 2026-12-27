@@ -51,6 +51,9 @@ them.
   before pruning.", "Don't offer other branches.", or "Don't prune automatically; only when
   asked."
 - "Local only" if remote branches should never be deleted.
+- What to suggest once the work is merged, to keep the next task's context small: "Suggest
+  `/clear`.", "Suggest `/compact`.", "Suggest both.", or "Don't suggest clearing the context."
+  By default the agent picks: `/clear` when the task is done, `/compact` when work goes on.
 
 ## deploy-it
 - "Nothing to deploy." if that is the case, so the step doesn't go looking.
