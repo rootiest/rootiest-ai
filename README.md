@@ -180,6 +180,11 @@ Takes uncommitted local work to an open Pull Request:
 4. **Remote** — push and open the PR with a "Why/What" summary and a manual
    verification checklist.
 
+A bundled script, `scripts/push-preflight.sh`, gathers everything the first two
+steps need in one call: the project's rules, branches, changed files, PRs from
+this branch and labels. Every tool call re-sends the conversation, so fewer
+calls make a push cheaper and faster.
+
 #### `verify-it`
 
 Waits on a commit with a single background watcher instead of sleep-polling.
@@ -199,6 +204,10 @@ Merges one PR or several, one at a time. Stacked PRs (a PR based on another
 open PR's branch) merge bottom-up; independent ones by PR number. Before each
 merge it checks the PR is open and mergeable, has no requested changes, and
 has green CI (via `verify-it`).
+
+The facts for that come from one run of the bundled
+`scripts/merge-preflight.sh` (requires `jq`, and `gt` or `gh`), which also reads
+the issues each PR refers to.
 
 It asks before merging unless you already asked it to merge those PRs, the
 run is a full-ship, or the project's `## merge-it` section allows it for this
@@ -273,6 +282,16 @@ branches") approves both groups. The script's `--only` option deletes just the
 named branches and lists the rest as `skip`. A project's `## prune-it` section
 can change the rules: prune every merged branch without asking, always ask
 first, stop offering other branches, or not prune unless asked.
+
+After a merge, the run ends by freeing up the conversation. A skill can't run
+`/clear` or `/compact` itself, so it suggests one: `/clear` when the task is
+done, or `/compact` with a focus filled in when work goes on. With a plugin that
+gives Claude a compaction tool, such as
+[smart-compact](https://github.com/hellosverre/smart-compact), it calls that
+instead, and the plugin asks you or compacts on its own, as you set it. The
+`## prune-it` section can fix the choice ("Suggest `/clear`", "Suggest
+`/compact`", "Suggest both") or turn it off ("Don't suggest clearing the
+context").
 
 **Use when:** you invoke `/ship-it:prune-it` or `git-clean`, or ask to clean
 up, prune, or tidy branches. It also runs by itself after every merge.
