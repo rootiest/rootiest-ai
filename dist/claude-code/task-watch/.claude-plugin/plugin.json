@@ -1,0 +1,8 @@
+{
+  "name": "task-watch",
+  "description": "Hook that watches each background shell and wakes the session when one looks stuck or left over.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Rootiest"
+  }
+}

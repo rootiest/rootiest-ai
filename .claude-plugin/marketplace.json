@@ -87,6 +87,14 @@
       "source": "./dist/claude-code/systematic-enumeration"
     },
     {
+      "name": "task-watch",
+      "description": "Hook that watches each background shell and wakes the session when one looks stuck or left over.",
+      "author": {
+        "name": "Rootiest"
+      },
+      "source": "./dist/claude-code/task-watch"
+    },
+    {
       "name": "technical-devlog-scribe",
       "description": "Generates a highly structured, objective technical summary of a development session.",
       "author": {
