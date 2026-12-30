@@ -109,12 +109,7 @@ docs/specs
 #   ──────────────── Added by agents-init ──────────────────
 #   agents-init --agents
 AGENTS/
-#   ────────────────────────────────────────────────────────
-
-#   ──────────────── Added by agents-init ──────────────────
-#   agents-init --plugins
-docs/plans
-docs/devlogs
+AGENTS.md
 #   ────────────────────────────────────────────────────────
 
 #   ─────────────────── Private Overlay Builds ─────────────────
