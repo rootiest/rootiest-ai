@@ -17,6 +17,7 @@ from one source tree and published as a native marketplace for both tools.
   - [ship-it](#ship-it)
   - [core-essentials](#core-essentials)
   - [file-guard](#file-guard)
+  - [task-watch](#task-watch)
   - [github-mcp](#github-mcp)
   - [gitea-mcp](#gitea-mcp)
   - [mattpocock-skills](#mattpocock-skills)
@@ -370,6 +371,45 @@ does not name the file, so also deny the path in each tool's own settings:
   `{"permissions": {"deny": ["Read(~/path/to/keys.env)", "Edit(~/path/to/keys.env)"]}}`
 - agy, `~/.gemini/antigravity-cli/settings.json` (absolute path; also blocks
   writing): `{"permissions": {"deny": ["read_file(/home/you/path/to/keys.env)"]}}`
+
+---
+
+### `task-watch`
+
+**Purpose:** Find background shells that are stuck or left over, such as a
+`wait` or a check loop on something that no longer exists, before they sit
+there for hours. Claude Code only.
+
+A `PostToolUse` hook gives every background shell its own watcher, which ends
+with the shell and costs no tokens while there is nothing to report. When the
+shell has written nothing and used next to no CPU for 15 minutes, the hook
+wakes the session, idle or not, and Claude is told the task's id, command, age
+and processes. Two minutes are enough when the task's working folder was
+deleted. Claude then stops the task if its work is done or can never finish,
+leaves it if it is meant to keep running, or asks you. Each task is reported
+once at most.
+
+The hook itself never stops anything. It only looks at processes that write to
+the task's own output file, and their children, so it never reports another
+session's or your own processes.
+
+To change the defaults, set these variables under `env` in
+`~/.claude/settings.json`, or in a project's `.claude/settings.json`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TASK_WATCH_MINUTES` | `15` | Minutes of silence before a report; `0` turns the hook off |
+| `TASK_WATCH_IGNORE` | none | Regular expression; matching commands are never reported |
+
+```json
+{ "env": { "TASK_WATCH_MINUTES": "30", "TASK_WATCH_IGNORE": "npm run dev|vite" } }
+```
+
+It needs `python3` and `/proc` (Linux or WSL); elsewhere it does nothing.
+Silence is all it can see: a build on a remote host that prints nothing is
+reported too, and a stuck loop that keeps printing or keeps the CPU busy is
+not. There is no `agy` build, because agy documents no way for a hook to wake
+an idle session.
 
 ---
 
