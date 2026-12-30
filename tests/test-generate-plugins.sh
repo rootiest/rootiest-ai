@@ -261,4 +261,20 @@ RC=$?
 expect_rc 1
 expect_out "cannot inspect git history"
 
+begin "a plugin's targets cover its hooks"
+rm -rf "$T/src" "$T/targets"
+plugin one '"targets": ["claude-code"]'
+hook one 'true'
+plugin two '"targets": ["agy"]'
+hook two 'true'
+cp "$REPO_ROOT/manifest.yaml" "$T/src/"
+OUT=$(clean_env python3 "$REPO_ROOT/scripts/generate_plugins.py" --source "$T/src" --out "$T/targets" 2>&1)
+RC=$?
+expect_rc 0
+[ -e "$T/targets/dist/claude-code/one/hooks/hooks.json" ] || fail "one lacks its hooks for claude-code"
+[ -e "$T/targets/dist/agy/two/hooks.json" ] || fail "two lacks its hooks for agy"
+[ ! -e "$T/targets/dist/agy/one" ] || fail "one is built for agy"
+[ ! -e "$T/targets/dist/claude-code/two" ] || fail "two is built for claude-code"
+expect_eq "$(jq -r '.plugins[].name' "$T/targets/.claude-plugin/marketplace.json")" one "marketplace"
+
 finish
