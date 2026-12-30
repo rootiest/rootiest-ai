@@ -441,7 +441,7 @@ def translate_mcp_for_agy(mcp: dict) -> dict:
 def write_claude_plugin(plugin: dict, dest: Path) -> bool:
     """Returns False (writing nothing) if the plugin has no claude-code content."""
     skills = active_skills(plugin, "claude-code")
-    has_content = bool(
+    has_content = plugin_supports(plugin, "claude-code") and bool(
         skills or plugin["hooks"] or plugin["mcp"] or plugin["commands_dir"] or plugin["agents_dir"]
     )
     if not has_content:
@@ -559,7 +559,9 @@ def gen_claude_code(manifest: dict, plugins: list[dict], out_dir: Path) -> None:
 def write_agy_plugin(plugin: dict, dest: Path) -> bool:
     """Returns False (writing nothing) if the plugin has no agy content."""
     skills = active_skills(plugin, "agy")
-    has_content = bool(skills or plugin["rules_dir"] or plugin["hooks"] or plugin["mcp"])
+    has_content = plugin_supports(plugin, "agy") and bool(
+        skills or plugin["rules_dir"] or plugin["hooks"] or plugin["mcp"]
+    )
     if not has_content:
         return False
 
